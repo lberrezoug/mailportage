@@ -117,6 +117,13 @@ final class Migrations
         return $state;
     }
 
+    /** Ends the daily copies and erases every password of the migration. */
+    public function finish(Transfer $transfer): void
+    {
+        $this->guard(fn () => DB::connection('app')->selectOne('select finish_transfer(?)', [$transfer->id]));
+        $this->audit->record('transfer.finished', $transfer->id);
+    }
+
     public function stop(Transfer $transfer, ?string $mailboxId = null): int
     {
         $count = Run::query()->where('state', '<>', 'done')

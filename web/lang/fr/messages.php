@@ -15,4 +15,6 @@ return [
     'nothing_to_create' => 'Il n\'y a aucune boîte à créer.',
     'task_running' => 'Une opération est déjà en cours sur cette migration. Attendez qu\'elle se termine.',
     'too_many_waiting' => 'Vous avez déjà 20 migrations en attente de validation. Attendez la réponse du service.',
+    'passwords_not_taken' => 'Récupérez d\'abord les nouveaux mots de passe des boîtes créées : ils seraient perdus.',
+    'copies_running' => 'Des copies sont en cours. Attendez leur fin ou arrêtez-les d\'abord.',
 ];

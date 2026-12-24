@@ -241,3 +241,9 @@ textarea{width:100%;border:1.5px solid #83998f;border-radius:8px;padding:10px 14
 @media (max-width:1000px) and (min-width:641px){.bar .wrap{gap:18px}.bar nav{gap:16px}}
 @media (max-width:860px){.acc.three.below{grid-template-columns:minmax(0,1fr)}.acc.three.below .act{grid-column:1;grid-row:3}}
 @media (max-width:640px){.do>form:has(>.btn:not(.q)){flex:1 1 100%}.do.duo>form:has(>.btn:not(.q)){flex:1 1 40%}.do>form>.btn:not(.q){width:100%}}
+
+/* Report */
+.acc.sums{grid-template-columns:minmax(0,1.4fr) 80px 90px 80px 100px minmax(0,1.2fr)}
+.acc.gone{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr)}
+@media (max-width:860px){.acc.sums{grid-template-columns:repeat(3,minmax(0,1fr)) auto}.acc.sums>strong,.acc.sums .what{grid-column:1/5;grid-row:auto}.acc.sums .count{grid-column:auto;grid-row:auto;text-align:left}
+.acc.sums .count:before{content:attr(data-word);white-space:nowrap;display:block;color:var(--soft);font-size:14px}.acc.gone{grid-template-columns:minmax(0,1fr)}.acc.gone .what{grid-column:1}}

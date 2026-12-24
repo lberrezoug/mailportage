@@ -48,6 +48,7 @@ type State struct {
 	Source     map[string]FolderSize `json:"source_folders,omitempty"`
 	Dest       map[string]FolderSize `json:"dest_folders,omitempty"`
 	CopiedIn   map[string]int64      `json:"copied_in,omitempty"`
+	To         map[string]string     `json:"to,omitempty"` // destination of each folder
 	ErrorLines []string              `json:"error_lines,omitempty"`
 }
 
@@ -65,7 +66,7 @@ type Parser struct {
 }
 
 func New() *Parser {
-	return &Parser{State: State{Source: map[string]FolderSize{}, Dest: map[string]FolderSize{}, CopiedIn: map[string]int64{}}}
+	return &Parser{State: State{Source: map[string]FolderSize{}, Dest: map[string]FolderSize{}, CopiedIn: map[string]int64{}, To: map[string]string{}}}
 }
 
 var (
@@ -132,6 +133,7 @@ func (p *Parser) Line(l string) bool {
 	}
 	if m := folderRE.FindStringSubmatch(l); m != nil {
 		p.FolderNum, p.FolderCnt, p.Folder = int(num(m[1])), int(num(m[2])), rawName(m[3])
+		p.To[p.Folder] = rawName(m[4])
 		return true
 	}
 	if m := sizeRE.FindStringSubmatch(l); m != nil {

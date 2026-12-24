@@ -386,6 +386,7 @@ func TestServiceMicrosoftQuotaAndCorrection(t *testing.T) {
 	b := p.tenant("B", "imap")
 	wrong := b.mailbox("fix@source.test", "fix@dovecot.test", "old-password")
 	open(t, srcHost, "fix@source.test").fill("INBOX", "f", 3, 200)
+	open(t, srcHost, "fix@source.test").fill("Sent", "g", 2, 200)
 	b.sync(wrong)
 	p.start("MP_MICROSOFT_AUTHORITY=http://mp-lab-ms")
 	p.wait("Microsoft copy", `SELECT state = 'success' FROM mailboxes WHERE id = $1`, box)
@@ -398,6 +399,11 @@ func TestServiceMicrosoftQuotaAndCorrection(t *testing.T) {
 	b.sync(wrong)
 	p.wait("corrected", `SELECT state = 'success' FROM mailboxes WHERE id = $1`, wrong)
 	exact(t, open(t, dovHost, "fix@dovecot.test").marks("INBOX"), 3)
+	// The report compares each folder with the one it was copied to.
+	if n := p.str(`SELECT string_agg(f.key || ' ' || (f.value->>'messages') || ' ' || coalesce(report->'dest_folders'->(report->'to'->>f.key)->>'messages', 'none'), ', ' ORDER BY f.key)
+		FROM runs, jsonb_each(report->'source_folders') f WHERE mailbox_id = $1 AND status = 'success' AND (f.value->>'messages')::int > 0`, wrong); n != "INBOX 3 3, Sent 2 2" {
+		t.Errorf("folders of the report: %s", n)
+	}
 
 	// The throwaway SmarterMail gives 1000 MB to each mailbox.
 	open(t, smHost, "u6@smarter.test")

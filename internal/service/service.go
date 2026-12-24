@@ -278,8 +278,8 @@ func (s *Service) copy(ctx context.Context, j *queue.Job) queue.End {
 		text = "[...]\n" + text
 	}
 	e := queue.End{Status: string(res.Status), Reason: res.Reason, Code: res.Code, Log: text, Progress: summary(res.State),
-		Report: bounded(map[string]any{"plan": res.Plan, "source_folders": res.State.Source, "dest_folders": res.State.Dest, "copied_in": res.State.CopiedIn,
-			"errors": res.State.ErrorLines, "quota_used_kb": res.Dest.QuotaUsed, "quota_max_kb": res.Dest.QuotaMax, "seconds": int(res.Took.Seconds())})}
+		Report: bounded(map[string]any{"plan": res.Plan, "source_folders": res.State.Source, "dest_folders": res.State.Dest, "copied_in": res.State.CopiedIn, "to": res.State.To,
+			"source_user": j.SourceUser, "errors": res.State.ErrorLines, "quota_used_kb": res.Dest.QuotaUsed, "quota_max_kb": res.Dest.QuotaMax, "seconds": int(res.Took.Seconds())})}
 	e.Messages, e.Bytes, e.MemoryMB = res.State.SourceMessages, res.State.SourceBytes, res.MemoryMB
 	e.Progressed = res.State.Copied > 0
 	e.Refused = res.Refused
@@ -350,13 +350,16 @@ const maxReport = 1 << 20
 
 // bounded keeps the report small: the servers choose how many folders it lists.
 func bounded(r map[string]any) map[string]any {
-	if b, err := json.Marshal(r); err == nil && len(b) <= maxReport {
-		return r
+	// The folders go first: what was left out on purpose is worth more.
+	for _, keys := range [][]string{nil, {"source_folders", "dest_folders", "copied_in", "to"}, {"plan"}} {
+		for _, k := range keys {
+			delete(r, k)
+			r["truncated"] = true
+		}
+		if b, err := json.Marshal(r); err == nil && len(b) <= maxReport {
+			break
+		}
 	}
-	for _, k := range []string{"plan", "source_folders", "dest_folders", "copied_in"} {
-		delete(r, k)
-	}
-	r["truncated"] = true
 	return r
 }
 
@@ -375,6 +378,6 @@ func missingSpace(res engine.Result) bool {
 
 // summary keeps the live record small: folders and errors go to the report.
 func summary(p progress.State) progress.State {
-	p.Source, p.Dest, p.CopiedIn, p.ErrorLines = nil, nil, nil, nil
+	p.Source, p.Dest, p.CopiedIn, p.To, p.ErrorLines = nil, nil, nil, nil, nil
 	return p
 }

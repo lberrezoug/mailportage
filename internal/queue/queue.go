@@ -307,9 +307,11 @@ func (q *Queue) Housekeeping(ctx context.Context) error {
 	for _, sql := range []string{
 		`WITH s AS (UPDATE runs SET state = 'done', status = 'stopped', reason = NULL, finished_at = now() WHERE state = 'queued' AND stop_requested RETURNING mailbox_id)
 UPDATE mailboxes SET state = 'stopped', reason = NULL, updated_at = now() WHERE id IN (SELECT mailbox_id FROM s)`,
-		// A nightly copy of hundreds of mailboxes writes many logs and reports: keep the last five.
+		// A nightly copy of hundreds of mailboxes writes many logs and reports: keep the last five,
+		// and the last finished copy of each mailbox: the final report is made from it.
 		`UPDATE runs SET log = NULL, report = NULL WHERE id IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY mailbox_id ORDER BY started_at DESC) n
-FROM runs WHERE state = 'done' AND (log IS NOT NULL OR report IS NOT NULL)) x WHERE n > 5)`,
+FROM runs WHERE state = 'done' AND (log IS NOT NULL OR report IS NOT NULL)) x WHERE n > 5)
+  AND id NOT IN (SELECT DISTINCT ON (mailbox_id) id FROM runs WHERE kind = 'sync' AND status IN ('success', 'warnings') ORDER BY mailbox_id, finished_at DESC)`,
 		`SELECT queue_waiting()`,
 		`DELETE FROM secrets WHERE expires_at <= now()`,
 		`DELETE FROM microsoft_apps WHERE expires_at <= now()`,

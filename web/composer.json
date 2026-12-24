@@ -10,7 +10,8 @@
         "bacon/bacon-qr-code": "^3.1",
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
-        "pragmarx/google2fa": "^9.1"
+        "pragmarx/google2fa": "^9.1",
+        "tecnickcom/tc-lib-pdf": "8.90.1"
     },
     "require-dev": {
         "fakerphp/faker": "^1.23",

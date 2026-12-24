@@ -17,8 +17,8 @@ several at once.
 ![Progress of a migration: 48 mailboxes, 24 finished, 3 to correct](docs/images/progress.png)
 
 > [!WARNING]
-> **Not ready for production yet.** The migration and the administration work and are tested, but the PDF report is
-> missing, and there is no upgrade path between versions: a new version may need a new database.
+> **Not ready for production yet.** The migration and the administration work and are tested, but there is no upgrade
+> path between versions: a new version may need a new database.
 
 ## Contents
 
@@ -38,6 +38,9 @@ several at once.
 - After the first copy, new messages can be copied every day for 14 days, while the mail service is switched over.
 - Emails when a migration is approved or finished, and when accounts need a correction.
 - Missing mailboxes can be created on SmarterMail, and their new passwords downloaded once.
+- A final report, in PDF and CSV: both sides compared account by account and folder by folder, and the messages that
+  could not be copied, with the answer of the server.
+- One button ends the migration and deletes its passwords.
 - English and French, on a computer or a phone.
 
 **For the people who run the service**

@@ -71,4 +71,5 @@ return [
     'value_dest' => 'destination',
     'value_any' => 'all',
     'value_own' => 'servers of the service',
+    'transfer_finished' => 'Migration finished, passwords deleted',
 ];

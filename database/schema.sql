@@ -415,7 +415,8 @@ DECLARE
 BEGIN
   SELECT * INTO m FROM mailboxes WHERE id = NEW.mailbox_id AND tenant_id = NEW.tenant_id;
   IF m.id IS NULL THEN RAISE EXCEPTION 'unknown_mailbox' USING ERRCODE = 'MP003'; END IF;
-  SELECT * INTO t FROM transfers WHERE id = m.transfer_id;
+  -- Locked: the end of the migration must not erase the passwords meanwhile.
+  SELECT * INTO t FROM transfers WHERE id = m.transfer_id FOR SHARE;
   SELECT * INTO c FROM tenants WHERE id = m.tenant_id;
   IF c.status <> 'active' THEN RAISE EXCEPTION 'tenant_suspended' USING ERRCODE = 'MP004'; END IF;
   IF t.attested_at IS NULL THEN RAISE EXCEPTION 'not_attested' USING ERRCODE = 'MP005'; END IF;
@@ -508,6 +509,29 @@ BEGIN
   RETURN r;
 END $$;
 
+-- The customer has finished: no more daily copy, and nothing left to steal.
+CREATE FUNCTION finish_transfer(p_transfer uuid) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  PERFORM 1 FROM transfers WHERE id = p_transfer AND tenant_id = current_tenant() FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  IF EXISTS (SELECT 1 FROM runs r JOIN mailboxes m ON m.id = r.mailbox_id WHERE m.transfer_id = p_transfer AND r.state <> 'done')
+     OR EXISTS (SELECT 1 FROM tasks WHERE transfer_id = p_transfer AND state <> 'done') THEN
+    RAISE EXCEPTION 'copies_running' USING ERRCODE = 'MP014';
+  END IF;
+  -- A password chosen by the service exists nowhere else until it is handed over.
+  IF EXISTS (SELECT 1 FROM secrets s JOIN mailboxes m ON m.id = s.mailbox_id WHERE m.transfer_id = p_transfer
+      AND s.generated AND s.handed_at IS NULL AND s.expires_at > now()) THEN
+    RAISE EXCEPTION 'passwords_not_taken' USING ERRCODE = 'MP015';
+  END IF;
+  UPDATE transfers SET follow_until = NULL, updated_at = now() WHERE id = p_transfer;
+  UPDATE mailboxes SET wanted = false WHERE transfer_id = p_transfer AND wanted;
+  DELETE FROM secrets s USING mailboxes m WHERE m.id = s.mailbox_id AND m.transfer_id = p_transfer;
+  DELETE FROM microsoft_apps WHERE transfer_id = p_transfer;
+  DELETE FROM dest_admins WHERE transfer_id = p_transfer;
+  RETURN true;
+END $$;
+
 -- Called by the copy service: starts what was waiting for an approval, then the
 -- daily copy of new messages. A mailbox that breaks a rule does not stop the others.
 CREATE FUNCTION queue_waiting() RETURNS integer
@@ -524,6 +548,9 @@ BEGIN
         AND (SELECT max(r.finished_at) FROM runs r WHERE r.mailbox_id = b.id) < now() - interval '24 hours'))
     LIMIT 500
   LOOP
+    -- The migration first, then its mailbox, as finish_transfer does; it may have ended meanwhile.
+    PERFORM 1 FROM transfers t JOIN mailboxes b ON b.transfer_id = t.id WHERE b.id = m.id FOR SHARE OF t;
+    CONTINUE WHEN NOT EXISTS (SELECT 1 FROM mailboxes b JOIN transfers t ON t.id = b.transfer_id WHERE b.id = m.id AND (b.wanted OR t.follow_until > now()));
     UPDATE mailboxes SET wanted = false WHERE id = m.id;
     BEGIN
       INSERT INTO runs (tenant_id, mailbox_id, kind) VALUES (m.tenant_id, m.id, 'sync');
@@ -563,7 +590,7 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION current_tenant() TO mp_app, mp_admin, mp_runner;
 GRANT EXECUTE ON FUNCTION destination_allowed(uuid, text, text) TO mp_app, mp_admin, mp_runner;
 GRANT EXECUTE ON FUNCTION account_key(text, text, text), too_many_refusals(uuid, text[]), queue_waiting() TO mp_runner;
-GRANT EXECUTE ON FUNCTION request_launch(uuid) TO mp_app;
+GRANT EXECUTE ON FUNCTION request_launch(uuid), finish_transfer(uuid) TO mp_app;
 GRANT EXECUTE ON FUNCTION auth_user_by_email(text), auth_user_by_id(uuid), auth_user_by_link(text) TO mp_app;
 
 ALTER TABLE tenants        ENABLE ROW LEVEL SECURITY;

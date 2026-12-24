@@ -117,7 +117,7 @@ final class Watch
             .($service ? "role = 'operator'" : "role = 'manager' and tenant_id = ?"), $service ? [] : [$s->tenant_id]);
         $path = match ($s->kind) {
             'approval' => "/admin/migrations/{$s->subject}", 'silent', 'server' => '/admin',
-            'refused' => "/migrations/{$s->subject}/results", default => "/migrations/{$s->subject}",
+            'refused' => "/migrations/{$s->subject}/results", 'finished' => "/migrations/{$s->subject}/report", default => "/migrations/{$s->subject}",
         };
         $sent = 0;
         $before = app()->getLocale();

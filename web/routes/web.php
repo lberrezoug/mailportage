@@ -9,6 +9,7 @@ use App\Http\Controllers\Auth\SignInController;
 use App\Http\Controllers\Auth\TwoFactorController;
 use App\Http\Controllers\DestinationController;
 use App\Http\Controllers\MigrationController;
+use App\Http\Controllers\ReportController;
 use App\Http\Controllers\TransferActionController;
 use App\Http\Controllers\TransferStatusController;
 use App\Http\Controllers\UserController;
@@ -95,6 +96,11 @@ Route::middleware(['auth', RequireTwoFactor::class, EnterTenant::class])->group(
             Route::get('/results', 'results');
             Route::get('/problems.csv', 'problems');
             Route::post('/launch', 'launch');
+            Route::get('/report', [ReportController::class, 'show'])->middleware('throttle:120,10,rp');
+            Route::get('/report.pdf', [ReportController::class, 'pdf'])->middleware('throttle:30,10,r10');
+            Route::get('/report.csv', [ReportController::class, 'folders'])->middleware('throttle:30,10,r10');
+            Route::get('/not-copied.csv', [ReportController::class, 'missing'])->middleware('throttle:30,10,r10');
+            Route::post('/finish', [ReportController::class, 'finish']);
             Route::post('/again', 'again');
             Route::post('/stop', 'stop');
             Route::prefix('/accounts/{mailbox}')->whereUuid('mailbox')->group(function (): void {

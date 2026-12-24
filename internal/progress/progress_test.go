@@ -28,7 +28,7 @@ func TestRealSuccess(t *testing.T) {
 		t.Errorf("percent %v %v", v, ok)
 	}
 	accented := "Clients/Soci&AOk-t&AOk- G&AOk-n&AOk-rale"
-	if p.Source["INBOX"].Messages != 12 || p.Source[accented].Messages != 5 || p.CopiedIn[accented] != 5 || p.Dest["INBOX"].Messages != 12 {
+	if p.Source["INBOX"].Messages != 12 || p.Source[accented].Messages != 5 || p.CopiedIn[accented] != 5 || p.To[accented] != accented || p.To["Sent"] != "Sent Items" || p.Dest["INBOX"].Messages != 12 {
 		t.Errorf("folders %v %v %v", p.Source, p.Dest, p.CopiedIn)
 	}
 	if !p.FinalCodeKnown || p.FinalCode != 0 {

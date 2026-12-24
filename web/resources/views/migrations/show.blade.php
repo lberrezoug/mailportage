@@ -62,5 +62,5 @@
 @if ($more)<div class="do"><a class="btn" href="?show={{ $filter }}&amp;q={{ urlencode($q) }}&amp;all=1">{{ trans_choice('migrations.show_more', $more, ['count' => $more]) }}</a></div>@endif
 </div>
 </section>
-<div class="row s"><p class="soft small">{{ __('migrations.good_to_know') }}</p>@can('manage')<a href="/migrations/{{ $transfer->id }}/accounts">{{ __('migrations.manage_accounts') }}</a>@endcan</div>
+<div class="row s"><p class="soft small">{{ __('migrations.good_to_know') }}</p>@if ($overview->in('success', 'warnings')->isNotEmpty())<a href="/migrations/{{ $transfer->id }}/report"><strong>{{ __('report.see') }}</strong></a>@endif @can('manage')<a href="/migrations/{{ $transfer->id }}/accounts">{{ __('migrations.manage_accounts') }}</a>@endcan</div>
 @endsection

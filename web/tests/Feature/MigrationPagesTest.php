@@ -213,8 +213,8 @@ class MigrationPagesTest extends TestCase
         $id = $this->make();
         $this->send($id, self::FILE);
         $box = $this->owner()->table('mailboxes')->value('id');
-        $pages = ['', '/prepare', '/accounts', '/results', "/accounts/$box", '/template.csv', '/problems.csv'];
-        $actions = ['/import', '/accounts', '/check', '/launch', '/again', '/stop', "/accounts/$box/passwords", "/accounts/$box/restart", "/accounts/$box/stop"];
+        $pages = ['', '/prepare', '/accounts', '/results', "/accounts/$box", '/template.csv', '/problems.csv', '/report', '/report.pdf', '/report.csv', '/not-copied.csv'];
+        $actions = ['/finish', '/import', '/accounts', '/check', '/launch', '/again', '/stop', "/accounts/$box/passwords", "/accounts/$box/restart", "/accounts/$box/stop"];
 
         $viewer = $this->user($this->tenant, 'viewer');
         $this->signIn($viewer);
@@ -249,13 +249,13 @@ class MigrationPagesTest extends TestCase
         foreach (['en', 'fr'] as $language) {
             app()->setLocale($language);
             foreach ($codes as $code) {
-                if (in_array($code, ['destination', 'unknown_mailbox', 'too_many_mailboxes', 'task_running', 'nothing_to_create', 'too_many_waiting'], true)) {
+                if (in_array($code, ['destination', 'unknown_mailbox', 'too_many_mailboxes', 'task_running', 'nothing_to_create', 'too_many_waiting', 'copies_running', 'passwords_not_taken'], true)) {
                     continue;
                 }
                 $this->assertStringNotContainsString($code, Reasons::explain($transfer, $code)['action'], "$language: $code");
             }
         }
-        foreach (['migrations', 'results', 'import', 'prepare', 'reasons', 'ui', 'destination', 'messages', 'admin', 'audit', 'auth', 'users', 'alerts'] as $file) {
+        foreach (['migrations', 'results', 'import', 'prepare', 'reasons', 'ui', 'destination', 'messages', 'admin', 'audit', 'auth', 'users', 'alerts', 'report'] as $file) {
             $this->assertSame(array_keys(Arr::dot(require lang_path("en/$file.php"))), array_keys(Arr::dot(require lang_path("fr/$file.php"))), $file);
         }
         DB::connection('app');

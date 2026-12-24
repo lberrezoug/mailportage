@@ -15,4 +15,6 @@ return [
     'nothing_to_create' => 'There is no mailbox to create.',
     'task_running' => 'An operation is already running on this migration. Wait until it ends.',
     'too_many_waiting' => 'You already have 20 migrations waiting for approval. Wait for the answer of the service.',
+    'passwords_not_taken' => 'Download the new passwords of the created mailboxes first: they would be lost.',
+    'copies_running' => 'Copies are in progress. Wait for their end or stop them first.',
 ];
