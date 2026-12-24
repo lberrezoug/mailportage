@@ -1,0 +1,37 @@
+<?php
+
+return [
+    'title' => 'Fichier des comptes',
+    'help' => 'Remplissez le modèle, puis envoyez-le au format CSV. Le fichier est lu puis supprimé aussitôt, les mots de passe sont chiffrés et ne sont plus jamais affichés.',
+    'file' => 'Fichier CSV',
+    'send' => 'Envoyer le fichier',
+    'template' => 'Télécharger le modèle',
+    'saved' => '{0} Aucune ligne n\'a pu être enregistrée.|{1} 1 compte enregistré.|[2,*] :count comptes enregistrés.',
+    'to_correct' => '{1} 1 ligne à corriger|[2,*] :count lignes à corriger',
+    'line' => 'Ligne :line',
+    'save_line' => 'Enregistrer la ligne',
+    'file_empty' => 'Ce fichier ne contient aucun compte.',
+    'file_too_large' => 'Ce fichier est trop gros. Découpez-le.',
+    'file_is_excel' => 'C\'est un fichier Excel. Dans Excel, choisissez « Enregistrer sous », puis « CSV ».',
+    'file_unreadable' => 'Ce fichier est illisible. Envoyez un fichier CSV.',
+    'columns_missing' => 'Colonnes manquantes : :columns. Repartez du modèle.',
+    'columns_repeated' => 'Une colonne apparaît deux fois.',
+    'too_many_rows' => 'Plus de :max comptes. Découpez le fichier.',
+    'column' => [
+        'source_email' => 'email source',
+        'source_password' => 'mot de passe source',
+        'dest_email' => 'email destination',
+        'dest_password' => 'mot de passe destination',
+    ],
+    'code' => [
+        'source_address_invalid' => 'L\'adresse source n\'est pas valide.',
+        'dest_address_invalid' => 'L\'adresse de destination n\'est pas valide.',
+        'dest_repeated' => 'Cette destination est déjà utilisée ligne :line. Deux sources ne peuvent pas remplir la même boîte.',
+        'cells_shifted' => 'Trop de cellules : un mot de passe contient sans doute le séparateur. Mettez-le entre guillemets.',
+        'quote_not_closed' => 'Un guillemet n\'est pas fermé. Les lignes suivantes ont pu être lues avec celle-ci.',
+        'source_user_invalid' => 'Le nom d\'utilisateur source n\'est pas valide.',
+        'source_server_invalid' => 'Le serveur source n\'est pas un nom valide.',
+        'priority_invalid' => 'La priorité doit être un nombre de 1 à 999.',
+        'same_mailbox' => 'La source et la destination sont la même boîte.',
+    ],
+];

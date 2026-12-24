@@ -1,0 +1,37 @@
+<?php
+
+return [
+    'title' => 'File of the accounts',
+    'help' => 'Fill in the template, then send it as CSV. The file is read and deleted at once, passwords are encrypted and never shown again.',
+    'file' => 'CSV file',
+    'send' => 'Send the file',
+    'template' => 'Download the template',
+    'saved' => '{0} No line could be saved.|{1} 1 account saved.|[2,*] :count accounts saved.',
+    'to_correct' => '{1} 1 line to correct|[2,*] :count lines to correct',
+    'line' => 'Line :line',
+    'save_line' => 'Save the line',
+    'file_empty' => 'This file has no account.',
+    'file_too_large' => 'This file is too large. Split it.',
+    'file_is_excel' => 'This is an Excel file. In Excel, choose "Save as", then "CSV".',
+    'file_unreadable' => 'This file cannot be read. Send a CSV file.',
+    'columns_missing' => 'Missing columns: :columns. Start from the template.',
+    'columns_repeated' => 'A column appears twice.',
+    'too_many_rows' => 'More than :max accounts. Split the file.',
+    'column' => [
+        'source_email' => 'source email',
+        'source_password' => 'source password',
+        'dest_email' => 'destination email',
+        'dest_password' => 'destination password',
+    ],
+    'code' => [
+        'source_address_invalid' => 'The source address is not valid.',
+        'dest_address_invalid' => 'The destination address is not valid.',
+        'dest_repeated' => 'This destination is already used on line :line. Two sources cannot fill the same mailbox.',
+        'cells_shifted' => 'Too many cells: a password probably contains the separator. Put it between quotation marks.',
+        'quote_not_closed' => 'A quotation mark is not closed. The lines below may have been read with this one.',
+        'source_user_invalid' => 'The source user name is not valid.',
+        'source_server_invalid' => 'The source server is not a valid name.',
+        'priority_invalid' => 'The priority must be a number from 1 to 999.',
+        'same_mailbox' => 'The source and the destination are the same mailbox.',
+    ],
+];

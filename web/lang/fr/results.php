@@ -1,0 +1,28 @@
+<?php
+
+return [
+    'testing' => '{1} 1 compte encore en cours de test|[2,*] :count comptes encore en cours de test',
+    'done' => 'Les comptes sont testés. Rien n\'a été copié.',
+    'ready' => 'Prêts',
+    'doubt' => 'Prêts, avec une réserve',
+    'bad' => 'À corriger',
+    'messages' => 'Messages à copier',
+    'volume' => 'Volume',
+    'to_correct' => '{1} 1 compte à corriger|[2,*] :count comptes à corriger',
+    'test_again' => '{1} Tester de nouveau ce compte|[2,*] Tester de nouveau ces :count comptes',
+    'download' => 'Télécharger la liste (CSV)',
+    'accounts' => 'Modifier les comptes',
+    'with_doubt' => '{1} 1 compte prêt, avec une réserve|[2,*] :count comptes prêts, avec une réserve',
+    'anyway' => 'Copier quand même',
+    'approval' => 'La première migration de votre organisation est validée par le service avant de démarrer.',
+    'wait_title' => 'Tout corriger d\'abord',
+    'wait_text' => 'La migration attend. Corrigez les comptes, testez-les de nouveau, puis lancez-les tous ensemble.',
+    'wait_button' => 'Attendre les corrections',
+    'go_title' => 'Tout est prêt',
+    'go_text' => 'Vous pouvez lancer la copie.',
+    'go_some_title' => 'Lancer les comptes prêts',
+    'go_some_text' => 'Les autres restent dans la liste. Vous les corrigerez et les ajouterez quand vous voudrez.',
+    'go_button' => '{0} Lancer les comptes cochés|{1} Lancer 1 compte|[2,*] Lancer :count comptes',
+    'all_good' => 'Tous les comptes sont prêts',
+    'nothing_copied' => 'Rien n\'a été copié pendant le test.',
+];

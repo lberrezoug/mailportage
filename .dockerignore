@@ -1,0 +1,10 @@
+.cache
+.git
+dist
+.env
+secrets
+web/vendor
+web/.env
+web/storage/logs/*
+web/storage/framework/*/*
+web/bootstrap/cache/*.php

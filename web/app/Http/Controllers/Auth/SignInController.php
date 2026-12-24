@@ -1,0 +1,83 @@
+<?php
+
+namespace App\Http\Controllers\Auth;
+
+use App\Auth\Accounts;
+use App\Models\User;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\ValidationException;
+use Illuminate\View\View;
+
+final class SignInController
+{
+    private const WAIT = 900;
+
+    public function __construct(private readonly Accounts $accounts) {}
+
+    public function form(Request $request): View|RedirectResponse
+    {
+        return Auth::check() ? redirect('/') : view('auth.login', ['recovery' => $request->boolean('recovery')]);
+    }
+
+    public function signIn(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['email' => 'required|string|max:320', 'password' => 'required|string|max:1000', 'code' => 'nullable|string|max:40']);
+        $keys = ['login:'.hash('sha256', strtolower($data['email'])) => 5, 'login-ip:'.$request->ip() => 30];
+        foreach ($keys as $key => $max) {
+            if (RateLimiter::tooManyAttempts($key, $max)) {
+                throw ValidationException::withMessages(['email' => __('auth.wait', ['minutes' => (int) ceil(RateLimiter::availableIn($key) / 60)])]);
+            }
+        }
+        // Counted before the check, so that parallel requests do not get extra tries.
+        foreach (array_keys($keys) as $key) {
+            RateLimiter::hit($key, self::WAIT);
+        }
+        $user = $this->accounts->provider()->retrieveByCredentials($data);
+        if ($user === null) {
+            Hash::make($data['password']); // same duration as for a known address
+        }
+        $valid = $user !== null && $this->accounts->provider()->validateCredentials($user, $data);
+        $enrolled = $user?->totp_confirmed_at !== null;
+        if (! $valid || ($enrolled && ! $this->accounts->verifySecondFactor($user, (string) ($data['code'] ?? '')))) {
+            if ($user !== null) {
+                $this->accounts->record($user, 'account.sign_in_refused');
+            }
+            throw ValidationException::withMessages(['email' => __('auth.failed')]);
+        }
+        RateLimiter::clear(array_key_first($keys));
+        $this->open($request, $user, $enrolled);
+
+        return redirect($enrolled ? '/' : '/two-factor');
+    }
+
+    private function open(Request $request, User $user, bool $enrolled): void
+    {
+        Auth::login($user);
+        $request->session()->regenerate();
+        if ($enrolled) {
+            $request->session()->put('two_factor', $user->id);
+            $this->accounts->signedIn($user);
+        }
+    }
+
+    public function signOut(Request $request): RedirectResponse
+    {
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect('/login');
+    }
+
+    public function language(Request $request, string $language): RedirectResponse
+    {
+        abort_unless(array_key_exists($language, (array) config('mailportage.languages')), 404);
+        $request->session()->put('language', $language);
+
+        return redirect(Auth::check() ? '/' : '/login');
+    }
+}

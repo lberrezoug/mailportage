@@ -1,0 +1,114 @@
+# MailPortage. Run ./setup.sh first: it creates .env and secrets/.
+# Put an HTTPS reverse proxy in front of the web port.
+name: mailportage
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: mailportage
+      POSTGRES_PASSWORD: ${MP_DB_SUPERUSER_PASSWORD}
+      MP_DB_OWNER_PASSWORD: ${MP_DB_OWNER_PASSWORD}
+      MP_DB_APP_PASSWORD: ${MP_DB_APP_PASSWORD}
+      MP_DB_ADMIN_PASSWORD: ${MP_DB_ADMIN_PASSWORD}
+      MP_DB_RUNNER_PASSWORD: ${MP_DB_RUNNER_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql                 # queue, results and sealed passwords: survives restarts
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    networks: [data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d mailportage"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+    restart: unless-stopped
+
+  migrate:
+    image: mp-web:local
+    build: { context: ., dockerfile: docker/web.Dockerfile, target: web }
+    command: ["php", "artisan", "migrate", "--database=owner", "--force"]
+    environment:
+      APP_KEY: ${APP_KEY}
+      DB_HOST: db
+      MP_DB_OWNER_PASSWORD: ${MP_DB_OWNER_PASSWORD}
+    networks: [data]
+    depends_on: { db: { condition: service_healthy } }
+
+  web:
+    image: mp-web:local
+    environment:
+      APP_NAME: ${APP_NAME}
+      APP_ENV: production
+      APP_KEY: ${APP_KEY}
+      APP_URL: ${APP_URL}
+      APP_TIMEZONE: ${APP_TIMEZONE:-UTC}
+      LOG_CHANNEL: stderr
+      CACHE_STORE: database
+      DB_HOST: db
+      MP_DB_APP_PASSWORD: ${MP_DB_APP_PASSWORD}
+      MP_DB_ADMIN_PASSWORD: ${MP_DB_ADMIN_PASSWORD}
+      MP_MASTER_PUBLIC_KEY: ${MP_MASTER_PUBLIC_KEY}
+      MP_TRUSTED_PROXIES: ${MP_TRUSTED_PROXIES}
+      SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE}
+      MAIL_MAILER: smtp
+      MAIL_HOST: ${MAIL_HOST}
+      MAIL_PORT: ${MAIL_PORT}
+      MAIL_USERNAME: ${MAIL_USERNAME}
+      MAIL_PASSWORD: ${MAIL_PASSWORD}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS}
+      MAIL_FROM_NAME: ${APP_NAME}
+    ports: ["127.0.0.1:${WEB_PORT}:8000"]
+    networks: [data, front]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+
+  runner:
+    image: mp-runner:local
+    build: { context: ., dockerfile: docker/Dockerfile, target: runner }
+    command: ["serve"]
+    environment:
+      MP_DATABASE_URL: postgres://mp_runner:${MP_DB_RUNNER_PASSWORD}@db/mailportage
+      MP_JOB_IMAGE: mp-job:local
+      MP_RELAY_IMAGE: mp-relay:local
+      MP_EGRESS_NETWORK: mp-egress
+    volumes:
+      # The only container that drives Docker. Use a rootless Docker socket in production.
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+    secrets: [master_key]
+    networks: [data, egress]                   # egress: Microsoft 365 access tokens
+    stop_grace_period: 60s
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      job: { condition: service_completed_successfully }
+      relay: { condition: service_completed_successfully }
+    restart: unless-stopped
+
+  # Images started by the runner. These two entries only build them.
+  job:
+    image: mp-job:local
+    build: { context: ., dockerfile: docker/Dockerfile, target: job }
+    entrypoint: ["/bin/true"]
+    network_mode: none
+  relay:
+    image: mp-relay:local
+    build: { context: ., dockerfile: docker/Dockerfile, target: relay }
+    command: ["-h"]
+    network_mode: none
+
+secrets:
+  master_key:
+    file: ./secrets/master_key
+
+volumes:
+  db:
+
+networks:
+  data:
+    internal: true
+  front:
+  egress:                                      # way out of the copy gateways
+    name: mp-egress
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"

@@ -1,0 +1,6 @@
+# Development only: catches every email at http://127.0.0.1:8026
+services:
+  mail:
+    image: axllent/mailpit:v1.27
+    ports: ["127.0.0.1:8026:8025"]
+    networks: [front]

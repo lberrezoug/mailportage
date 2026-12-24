@@ -1,0 +1,28 @@
+<?php
+
+return [
+    'testing' => '{1} 1 account is still being tested|[2,*] :count accounts are still being tested',
+    'done' => 'The accounts are tested. Nothing was copied.',
+    'ready' => 'Ready',
+    'doubt' => 'Ready, with a warning',
+    'bad' => 'To correct',
+    'messages' => 'Messages to copy',
+    'volume' => 'Volume',
+    'to_correct' => '{1} 1 account to correct|[2,*] :count accounts to correct',
+    'test_again' => '{1} Test this account again|[2,*] Test these :count accounts again',
+    'download' => 'Download the list (CSV)',
+    'accounts' => 'Change the accounts',
+    'with_doubt' => '{1} 1 account ready, with a warning|[2,*] :count accounts ready, with a warning',
+    'anyway' => 'Copy anyway',
+    'approval' => 'The first migration of your organisation is approved by the service before it starts.',
+    'wait_title' => 'Correct everything first',
+    'wait_text' => 'The migration waits. Correct the accounts, test them again, then start them all together.',
+    'wait_button' => 'Wait for the corrections',
+    'go_title' => 'Everything is ready',
+    'go_text' => 'You can start the copy.',
+    'go_some_title' => 'Start the accounts that are ready',
+    'go_some_text' => 'The others stay in the list. You will correct them and add them whenever you want.',
+    'go_button' => '{0} Start the ticked accounts|{1} Start 1 account|[2,*] Start :count accounts',
+    'all_good' => 'All accounts are ready',
+    'nothing_copied' => 'Nothing was copied during the test.',
+];
