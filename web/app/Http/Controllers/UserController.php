@@ -59,6 +59,7 @@ final class UserController
     public function resetTwoFactor(string $user): RedirectResponse
     {
         $user = $this->other($user);
+        abort_if($user->totp_confirmed_at === null, 404);
         $this->accounts->resetTwoFactor($user);
         $this->audit->record('user.two_factor_reset', $user->id);
 

@@ -21,8 +21,9 @@ WEB_PORT=8083
 APP_TIMEZONE=UTC
 # true as soon as the service is behind HTTPS
 SESSION_SECURE_COOKIE=false
-# Address of the reverse proxy, if any
-MP_TRUSTED_PROXIES=
+# Exact address of the HTTPS reverse proxy as the web container sees it.
+# "gateway" suits a proxy that runs on this machine.
+MP_TRUSTED_PROXIES=gateway
 
 MAIL_HOST=mail
 MAIL_PORT=1025

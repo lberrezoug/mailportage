@@ -55,7 +55,7 @@ final class MigrationController
     {
         Gate::authorize('manage');
         $profiles = array_keys((array) config('providers'));
-        $rules = ['name' => 'required|string|max:200', 'attested' => 'accepted', 'follow' => 'required|boolean',
+        $rules = ['name' => ['required', 'string', 'max:200', 'not_regex:/\p{C}/u'], 'attested' => 'accepted', 'follow' => 'required|boolean',
             'include_junk' => 'boolean', 'include_bin' => 'boolean', 'after_cutover' => 'boolean'];
         foreach (['source', 'dest'] as $side) {
             $known = config('providers.'.$request->string($side.'_profile').'.host') !== null;

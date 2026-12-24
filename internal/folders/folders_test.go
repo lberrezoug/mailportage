@@ -1,7 +1,9 @@
 package folders
 
 import (
+	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"mailportage/internal/job"
@@ -56,5 +58,13 @@ func TestGenericKeepsFlaggedAndOptionalFolders(t *testing.T) {
 	p := Build(src, smarter, Options{IncludeJunk: true, IncludeBin: true})
 	if !reflect.DeepEqual(p.Folders, []string{"INBOX", "Starred", "Junk", "Trash"}) || p.Labels {
 		t.Fatalf("%+v", p)
+	}
+}
+
+func TestControlCharactersStayOut(t *testing.T) {
+	p := Build([]job.Folder{f("Sent", `\Sent`), f("a\x00b")}, []job.Folder{f("Se\x00nt", `\Sent`)}, Options{})
+	b, _ := json.Marshal(p)
+	if strings.Contains(string(b), `\u0000`) || len(p.Map) != 0 || len(p.Skipped) != 1 || p.Skipped[0].Name != "a?b" {
+		t.Errorf("%s", b)
 	}
 }

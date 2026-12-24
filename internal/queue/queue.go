@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,6 +25,8 @@ type Job struct {
 	DestUser                       string
 	IncludeJunk, IncludeBin, After bool
 	Allowed                        bool
+	Moved                          bool // the source server changed since the run was queued
+	Blocked                        bool // too many refused passwords meanwhile
 	SourceInsecure, DestInsecure   bool
 	SecretDays, MemoryMB           int
 	WrappedKey, SourceSealed       []byte
@@ -67,8 +68,10 @@ WHERE r.state = 'queued' AND NOT r.stop_requested AND r.not_before <= now()
     < coalesce((SELECT h.max_running FROM host_limits h WHERE h.host = r.dest_host), s.max_per_host)
   -- a mailbox larger than the whole budget still runs, alone
   AND (NOT EXISTS (SELECT 1 FROM running) OR (SELECT sum(memory_mb) FROM running) + r.memory_mb <= s.max_memory_mb)
+  AND (NOT EXISTS (SELECT 1 FROM running x WHERE x.tenant_id = r.tenant_id)
+    OR (SELECT sum(memory_mb) FROM running x WHERE x.tenant_id = r.tenant_id) + r.memory_mb <= s.max_memory_mb * s.tenant_memory_percent / 100)
   AND NOT EXISTS (SELECT 1 FROM running x WHERE x.dest_lock = r.dest_lock)
-  AND NOT EXISTS (SELECT 1 FROM host_health h WHERE h.host = r.dest_host AND h.hold_until > now())
+  AND NOT EXISTS (SELECT 1 FROM host_health h WHERE h.tenant_id = r.tenant_id AND h.host = r.dest_host AND h.hold_until > now())
 ORDER BY (SELECT count(*) FROM running x WHERE x.tenant_id = r.tenant_id),
   (SELECT max(started_at) FROM runs p WHERE p.tenant_id = r.tenant_id) NULLS FIRST,
   r.priority, r.bytes DESC, r.queued_at, r.id -- the longest first, so that none is left alone at the end
@@ -88,6 +91,8 @@ RETURNING r.id, r.tenant_id, m.id, r.kind, r.attempt, t.source_profile, coalesce
   t.dest_profile, t.dest_host, t.dest_port, m.dest_user, t.include_junk, t.include_bin, t.after_cutover,
   coalesce(destination_allowed(r.tenant_id, t.dest_host, m.dest_user), false) AND t.dest_host = r.dest_host
     AND (r.kind = 'check' OR t.state = 'approved'),
+  coalesce(m.source_host, t.source_host) <> r.source_host,
+  too_many_refusals(r.tenant_id, ARRAY[account_key('source', coalesce(m.source_host, t.source_host), m.source_user), account_key('dest', t.dest_host, m.dest_user)]),
   EXISTS (SELECT 1 FROM tls_exceptions e WHERE e.tenant_id = r.tenant_id AND e.host = coalesce(m.source_host, t.source_host)),
   EXISTS (SELECT 1 FROM tls_exceptions e WHERE e.tenant_id = r.tenant_id AND e.host = t.dest_host),
   c.secret_days, r.memory_mb, c.wrapped_private_key,
@@ -95,7 +100,7 @@ RETURNING r.id, r.tenant_id, m.id, r.kind, r.attempt, t.source_profile, coalesce
   (SELECT sealed FROM secrets WHERE mailbox_id = m.id AND side = 'dest' AND expires_at > now())`, id).Scan(
 		&j.ID, &j.TenantID, &j.MailboxID, &j.Kind, &j.Attempt, &j.SourceProfile, &j.SourceHost, &j.SourcePort, &j.SourceUser,
 		&j.DestProfile, &j.DestHost, &j.DestPort, &j.DestUser, &j.IncludeJunk, &j.IncludeBin, &j.After,
-		&j.Allowed, &j.SourceInsecure, &j.DestInsecure, &j.SecretDays, &j.MemoryMB, &j.WrappedKey, &j.SourceSealed, &j.DestSealed)
+		&j.Allowed, &j.Moved, &j.Blocked, &j.SourceInsecure, &j.DestInsecure, &j.SecretDays, &j.MemoryMB, &j.WrappedKey, &j.SourceSealed, &j.DestSealed)
 	if err != nil {
 		return nil, err
 	}
@@ -147,10 +152,22 @@ WHERE id = $1 AND state = 'running' RETURNING stop_requested OR (SELECT status <
 	return stop, err
 }
 
-// Reserve corrects the memory of a run once its folders are known.
-func (q *Queue) Reserve(ctx context.Context, id string, mb int) error {
-	_, err := q.DB.Exec(ctx, `UPDATE runs SET memory_mb = $2 WHERE id = $1 AND state = 'running'`, id, mb)
-	return err
+// Reserve corrects the memory of a run once its folders are known. It says no
+// when the budget, or the share of the tenant, has no room left.
+func (q *Queue) Reserve(ctx context.Context, id string, mb int) (ok bool, err error) {
+	err = pgx.BeginFunc(ctx, q.DB, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, claimLock); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `WITH others AS (SELECT tenant_id, memory_mb FROM runs WHERE state = 'running' AND id <> $1)
+UPDATE runs r SET memory_mb = $2 FROM settings s WHERE r.id = $1 AND r.state = 'running' AND ($2 <= r.memory_mb OR (
+  (NOT EXISTS (SELECT 1 FROM others) OR (SELECT sum(memory_mb) FROM others) + $2 <= s.max_memory_mb)
+  AND (NOT EXISTS (SELECT 1 FROM others o WHERE o.tenant_id = r.tenant_id)
+    OR (SELECT sum(memory_mb) FROM others o WHERE o.tenant_id = r.tenant_id) + $2 <= s.max_memory_mb * s.tenant_memory_percent / 100)))`, id, mb)
+		ok = tag.RowsAffected() == 1
+		return err
+	})
+	return ok, err
 }
 
 type End struct {
@@ -166,6 +183,8 @@ type End struct {
 	MemoryMB       int
 	Warnings       []string
 	Progressed     bool // messages were copied: the count of attempts starts again
+	// Refused lists the sides that refused to sign in, whatever the reason shown.
+	Refused []string
 }
 
 func (q *Queue) Finish(ctx context.Context, j *Job, e End) error {
@@ -182,6 +201,16 @@ func (q *Queue) Finish(ctx context.Context, j *Job, e End) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	// Before anything else: a customer may have deleted the run meanwhile.
+	for _, side := range e.Refused {
+		host, user := j.SourceHost, j.SourceUser
+		if side == "dest" {
+			host, user = j.DestHost, j.DestUser
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO auth_failures (account, tenant_id) VALUES (account_key($1, $2, $3), $4)`, side, host, user, j.TenantID); err != nil {
+			return err
+		}
+	}
 	tag, err := tx.Exec(ctx, `UPDATE runs SET state = 'done', status = $2, reason = nullif($3, ''), exit_code = $4, report = $5, progress = $6,
 log = $7, finished_at = clock_timestamp() WHERE id = $1 AND state = 'running'`, j.ID, e.Status, e.Reason, e.Code, report, prog, e.Log)
 	if err != nil {
@@ -199,15 +228,6 @@ log = $7, finished_at = clock_timestamp() WHERE id = $1 AND state = 'running'`, 
 		if _, err := tx.Exec(ctx, `UPDATE mailboxes SET messages = CASE WHEN $2 > 0 THEN $2 ELSE messages END,
 bytes = CASE WHEN $2 > 0 THEN $3 ELSE bytes END, memory_mb = CASE WHEN $4 > 0 THEN $4 ELSE memory_mb END WHERE id = $1`,
 			j.MailboxID, e.Messages, e.Bytes, e.MemoryMB); err != nil {
-			return err
-		}
-	}
-	if strings.HasSuffix(e.Reason, "_auth") {
-		side, host, user := "source", j.SourceHost, j.SourceUser
-		if e.Reason == "dest_auth" {
-			side, host, user = "dest", j.DestHost, j.DestUser
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO auth_failures (account, tenant_id) VALUES (account_key($1, $2, $3), $4)`, side, host, user, j.TenantID); err != nil {
 			return err
 		}
 	}
@@ -245,9 +265,15 @@ presence = CASE WHEN presence = 'absent' AND $2 IN ('ready', 'success', 'warning
 	return tx.Commit(ctx)
 }
 
-// Recover runs once at start-up: nothing can be running yet.
-func (q *Queue) Recover(ctx context.Context) (int, error) {
-	rows, err := q.DB.Query(ctx, `SELECT id, tenant_id, mailbox_id, kind, attempt, stop_requested FROM runs WHERE state = 'running'`)
+// Recover takes up again the runs that nobody executes: all of them at start-up,
+// later those whose end could not be saved. A lost run would keep its place and
+// its memory for ever.
+func (q *Queue) Recover(ctx context.Context, active []string, wait time.Duration) (int, error) {
+	if active == nil {
+		active = []string{} // nil would be NULL, which matches no row at all
+	}
+	rows, err := q.DB.Query(ctx, `SELECT r.id, r.tenant_id, r.mailbox_id, r.kind, r.attempt, r.stop_requested, t.secret_days FROM runs r JOIN tenants t ON t.id = r.tenant_id
+WHERE r.state = 'running' AND NOT (r.id::text = ANY ($1))`, active)
 	if err != nil {
 		return 0, err
 	}
@@ -256,17 +282,17 @@ func (q *Queue) Recover(ctx context.Context) (int, error) {
 		stop bool
 	}
 	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (l lost, err error) {
-		err = r.Scan(&l.ID, &l.TenantID, &l.MailboxID, &l.Kind, &l.Attempt, &l.stop)
+		err = r.Scan(&l.ID, &l.TenantID, &l.MailboxID, &l.Kind, &l.Attempt, &l.stop, &l.SecretDays)
 		return l, err
 	})
 	if err != nil {
 		return 0, err
 	}
 	for _, l := range all {
-		now := time.Now()
-		e := End{Status: "failed", Reason: "interrupted", RetryAt: &now, SecretDays: 30}
+		at := time.Now().Add(wait)
+		e := End{Status: "failed", Reason: "interrupted", RetryAt: &at, SecretDays: l.SecretDays}
 		if l.stop {
-			e = End{Status: "stopped", SecretDays: 30}
+			e = End{Status: "stopped", SecretDays: l.SecretDays}
 		}
 		l.Attempt-- // not the fault of the mailbox: this attempt does not count
 		if err := q.Finish(ctx, &l.Job, e); err != nil {
@@ -281,9 +307,9 @@ func (q *Queue) Housekeeping(ctx context.Context) error {
 	for _, sql := range []string{
 		`WITH s AS (UPDATE runs SET state = 'done', status = 'stopped', reason = NULL, finished_at = now() WHERE state = 'queued' AND stop_requested RETURNING mailbox_id)
 UPDATE mailboxes SET state = 'stopped', reason = NULL, updated_at = now() WHERE id IN (SELECT mailbox_id FROM s)`,
-		// A nightly copy of hundreds of mailboxes writes many logs: keep the last five.
-		`UPDATE runs SET log = NULL WHERE log IS NOT NULL AND id IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY mailbox_id ORDER BY started_at DESC) n
-FROM runs WHERE state = 'done' AND log IS NOT NULL) x WHERE n > 5)`,
+		// A nightly copy of hundreds of mailboxes writes many logs and reports: keep the last five.
+		`UPDATE runs SET log = NULL, report = NULL WHERE id IN (SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY mailbox_id ORDER BY started_at DESC) n
+FROM runs WHERE state = 'done' AND (log IS NOT NULL OR report IS NOT NULL)) x WHERE n > 5)`,
 		`SELECT queue_waiting()`,
 		`DELETE FROM secrets WHERE expires_at <= now()`,
 		`DELETE FROM microsoft_apps WHERE expires_at <= now()`,
@@ -312,13 +338,13 @@ func (q *Queue) AddUse(ctx context.Context, account string, n int64) error {
 	return err
 }
 
-// Health suspends new copies to a server after a series of errors.
-func (q *Queue) Health(ctx context.Context, host string, ok bool) error {
+// Health suspends new copies of a tenant to a server after a series of errors.
+func (q *Queue) Health(ctx context.Context, tenant, host string, ok bool) error {
 	if ok {
-		_, err := q.DB.Exec(ctx, `INSERT INTO host_health (host) VALUES ($1) ON CONFLICT (host) DO UPDATE SET errors = 0, hold_until = NULL`, host)
+		_, err := q.DB.Exec(ctx, `INSERT INTO host_health (tenant_id, host) VALUES ($1, $2) ON CONFLICT (tenant_id, host) DO UPDATE SET errors = 0, hold_until = NULL`, tenant, host)
 		return err
 	}
-	_, err := q.DB.Exec(ctx, `INSERT INTO host_health AS h (host, errors) VALUES ($1, 1) ON CONFLICT (host) DO UPDATE SET errors = h.errors + 1,
-hold_until = CASE WHEN h.errors + 1 >= (SELECT errors_before_hold FROM settings) THEN now() + interval '15 minutes' ELSE h.hold_until END`, host)
+	_, err := q.DB.Exec(ctx, `INSERT INTO host_health AS h (tenant_id, host, errors) VALUES ($1, $2, 1) ON CONFLICT (tenant_id, host) DO UPDATE SET errors = h.errors + 1,
+hold_until = CASE WHEN h.errors + 1 >= (SELECT errors_before_hold FROM settings) THEN now() + interval '15 minutes' ELSE h.hold_until END`, tenant, host)
 	return err
 }

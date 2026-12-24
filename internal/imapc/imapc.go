@@ -20,7 +20,10 @@ import (
 	"mailportage/internal/job"
 )
 
-const maxLiteral = 1 << 20
+const (
+	maxLiteral = 1 << 20
+	maxAnswer  = 8 << 20 // a whole answer, for example the list of folders
+)
 
 type Error struct{ Reason, Detail string }
 
@@ -171,6 +174,7 @@ func (c *client) cmd(format string, a ...any) ([]string, error) {
 		return nil, err
 	}
 	var out []string
+	size := 0
 	for {
 		l, err := c.line()
 		if err != nil {
@@ -182,8 +186,8 @@ func (c *client) cmd(format string, a ...any) ([]string, error) {
 			}
 			return nil, &noError{rest}
 		}
-		if len(out) > 100_000 {
-			return nil, errors.New("too many lines")
+		if size += len(l); len(out) > 100_000 || size > maxAnswer {
+			return nil, errors.New("answer too long")
 		}
 		out = append(out, l)
 	}
@@ -314,14 +318,15 @@ var statusRE = regexp.MustCompile(`(?i)\(MESSAGES (\d+)\)\s*$`)
 
 // count asks the size of each folder: it decides how much memory a copy needs.
 func (c *client) count(folders []job.Folder) {
+	start := time.Now()
 	for i, f := range folders {
-		if i >= 2000 {
+		if i >= 2000 || time.Since(start) > 2*time.Minute {
 			return
 		}
 		if slices.ContainsFunc(f.Attrs, func(a string) bool { return strings.EqualFold(a, `\Noselect`) || strings.EqualFold(a, `\NonExistent`) }) {
 			continue
 		}
-		c.c.SetDeadline(time.Now().Add(2 * time.Minute))
+		c.c.SetDeadline(time.Now().Add(30 * time.Second))
 		lines, err := c.cmd("STATUS %s (MESSAGES)", quote(f.Name))
 		var no *noError
 		if err != nil && !errors.As(err, &no) {

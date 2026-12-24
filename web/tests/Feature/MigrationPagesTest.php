@@ -134,10 +134,29 @@ class MigrationPagesTest extends TestCase
         $this->post("/migrations/$id/launch")->assertRedirect("/migrations/$id");
         $this->assertSame([], $this->queued());
         $this->get("/migrations/$id")->assertOk()->assertSee('En attente de validation');
-        $this->artisan('mailportage:approve', ['migration' => $id])->assertSuccessful();
+        $this->artisan('mailportage:approve', ['migration' => $id])->expectsConfirmation('Approve these servers, and trust this customer from now on?', 'yes')->assertSuccessful();
         $this->owner()->select('select queue_waiting()');
         $this->assertSame(['a@example.org'], $this->queued());
         $this->assertTrue((bool) $this->owner()->table('tenants')->value('trusted'));
+    }
+
+    public function test_an_approval_covers_the_servers_that_were_reviewed(): void
+    {
+        $this->owner()->update('update tenants set trusted = false');
+        $id = $this->make(['source_profile' => 'imap', 'source_host' => 'mail.old.example', 'name' => 'Office <error>x</error>']);
+        $head = "email_source;mot_de_passe_source;email_destination;mot_de_passe_destination;serveur_source\n";
+        $this->send($id, $head.'a@example.org;p;a@example.org;p;other.example');
+        $this->service('a@example.org', ['state' => 'ready']);
+        $this->post("/migrations/$id/launch");
+        $this->artisan('mailportage:approve')->expectsOutputToContain('mail.old.example, other.example')->expectsOutputToContain('<error>x</error>')->assertSuccessful();
+        $state = fn (): string => $this->owner()->table('transfers')->value('state');
+        // A server that was already listed changes nothing, a new one needs a new request.
+        $this->send($id, $head.'b@example.org;p;b@example.org;p;other.example');
+        $this->assertSame('awaiting_approval', $state());
+        $this->owner()->update("update transfers set state = 'approved'");
+        $this->send($id, $head.'c@example.org;p;c@example.org;p;third.example');
+        $this->assertSame('draft', $state());
+        $this->post('/migrations', ['name' => "a\e[2Jb"])->assertSessionHasErrors('name');
     }
 
     public function test_new_messages_are_copied_every_day_during_the_follow_up(): void

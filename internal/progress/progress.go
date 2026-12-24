@@ -79,7 +79,6 @@ var (
 	exitRE   = regexp.MustCompile(`^Exiting with return value (\d+) `)
 	errRE    = regexp.MustCompile(`^Err \d+/\d+: (.*)$`)
 
-	// Only the server answer is read, not the subject that precedes it.
 	fetchRE   = regexp.MustCompile(`^- msg .*\bcould not be fetched: (.*)$`)
 	appendRE  = regexp.MustCompile(`^- msg .*\bcould not append \(.*\) to folder .*?: (.*)$`)
 	refusedRE = regexp.MustCompile(`(?i)\[AUTHENTICATIONFAILED\]|\bNO (LOGIN|AUTHENTICATE) failed|\bNO .*invalid credentials`)
@@ -91,6 +90,24 @@ var (
 func rawName(s string) string {
 	raw, _, _ := strings.Cut(s, "] = [")
 	return raw
+}
+
+// serverAnswer leaves out what the sender of a message wrote: the subject comes
+// before the answer of the destination. The side is empty for another error.
+func serverAnswer(l string) (side, answer string) {
+	if !strings.HasPrefix(l, "- msg ") {
+		return "", l
+	}
+	if strings.Contains(l, " could not append (") {
+		if m := appendRE.FindStringSubmatch(l); m != nil {
+			return "dest", m[1]
+		}
+		return "dest", ""
+	}
+	if m := fetchRE.FindStringSubmatch(l); m != nil {
+		return "source", m[1]
+	}
+	return "", l
 }
 
 func num(s string) int64 { n, _ := strconv.ParseInt(s, 10, 64); return n }
@@ -134,21 +151,17 @@ func (p *Parser) Line(l string) bool {
 		return true
 	}
 	if p.AuthLost == "" && strings.HasPrefix(l, "- msg ") {
-		if m := fetchRE.FindStringSubmatch(l); m != nil && refusedRE.MatchString(m[1]) {
-			p.AuthLost = "source"
-			return true
-		}
-		if m := appendRE.FindStringSubmatch(l); m != nil && refusedRE.MatchString(m[1]) {
-			p.AuthLost = "dest"
+		if side, answer := serverAnswer(l); side != "" && refusedRE.MatchString(answer) {
+			p.AuthLost = side
 			return true
 		}
 	}
 	if m := errRE.FindStringSubmatch(l); m != nil {
-		if networkRE.MatchString(m[1]) {
+		if _, answer := serverAnswer(m[1]); networkRE.MatchString(answer) {
 			p.NetworkErrors++
 		}
 		if len(p.ErrorLines) < 100 {
-			p.ErrorLines = append(p.ErrorLines, m[1])
+			p.ErrorLines = append(p.ErrorLines, m[1][:min(len(m[1]), 2000)])
 		}
 		return false
 	}

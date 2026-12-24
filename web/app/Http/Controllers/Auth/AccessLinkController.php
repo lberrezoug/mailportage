@@ -8,6 +8,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\View\View;
 
@@ -34,8 +35,8 @@ final class AccessLinkController
         if ($user->totp_confirmed_at !== null) {
             return redirect('/login')->with('status', __('auth.password_saved'));
         }
+        $request->session()->invalidate(); // nothing is kept from another person
         Auth::login($user);
-        $request->session()->regenerate();
 
         return redirect('/two-factor');
     }
@@ -48,10 +49,11 @@ final class AccessLinkController
     public function sendReset(Request $request): RedirectResponse
     {
         $email = $request->validate(['email' => 'required|email|max:320'])['email'];
-        $allowed = RateLimiter::attempt('reset:'.hash('sha256', strtolower($email)), 3, fn () => true, 3600)
-            && RateLimiter::attempt('reset-ip:'.$request->ip(), 20, fn () => true, 3600);
-        $user = $this->accounts->provider()->retrieveByCredentials(['email' => $email]);
-        if ($allowed && $user !== null && $user->password !== null) {
+        // The visitor's own limit first, so that it also protects the limit of the address.
+        $allowed = Str::isAscii($email) && RateLimiter::attempt('reset-ip:'.$request->ip(), 20, fn () => true, 3600)
+            && RateLimiter::attempt('reset:'.hash('sha256', strtolower($email)), 3, fn () => true, 3600);
+        $user = $allowed ? $this->accounts->provider()->retrieveByCredentials(['email' => $email]) : null;
+        if ($user !== null && $user->password !== null) {
             // After the answer: its duration must not tell whether the address exists.
             $id = $user->id;
             defer(function () use ($id): void {

@@ -43,7 +43,10 @@ func find(in []job.Folder, attr string) (job.Folder, bool) {
 	return in[i], true
 }
 
+func control(r rune) bool { return r < 32 || r == 127 }
+
 func Build(src, dst []job.Folder, o Options) Plan {
+	dst = slices.DeleteFunc(slices.Clone(dst), func(f job.Folder) bool { return strings.ContainsFunc(f.Name, control) })
 	if o.ArchiveName == "" {
 		o.ArchiveName = "Archives"
 	}
@@ -67,7 +70,13 @@ func Build(src, dst []job.Folder, o Options) Plan {
 		switch {
 		case has(f, `\Noselect`), has(f, `\NonExistent`):
 			continue
-		case strings.ContainsFunc(f.Name, func(r rune) bool { return r < 32 || r == 127 }):
+		case strings.ContainsFunc(f.Name, control):
+			f.Name = strings.Map(func(r rune) rune {
+				if control(r) {
+					return '?'
+				}
+				return r
+			}, f.Name)
 			skip(f, "invalid_name")
 			continue
 		case has(f, `\Junk`) && !o.IncludeJunk:

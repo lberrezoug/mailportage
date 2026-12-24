@@ -11,17 +11,21 @@ final class CsvWriter
         $stream = fopen('php://memory', 'r+');
         fwrite($stream, "\xEF\xBB\xBF");
         foreach ($rows as $row) {
-            fputcsv($stream, array_map(self::safe(...), $row), ';', '"', '', "\r\n");
+            fwrite($stream, implode(';', array_map(self::cell(...), $row))."\r\n");
         }
         rewind($stream);
 
         return (string) stream_get_contents($stream);
     }
 
-    private static function safe(string|int|null $cell): string
+    /** Always quoted: a spreadsheet that splits on commas must not find a formula inside. */
+    private static function cell(string|int|null $cell): string
     {
         $cell = (string) $cell;
+        if (preg_match('/^[\s]*[=+\-@\t\r]/', $cell) === 1 && ! is_numeric($cell)) {
+            $cell = "'".$cell;
+        }
 
-        return preg_match('/^[\s]*[=+\-@\t\r]/', $cell) === 1 && ! is_numeric($cell) ? "'".$cell : $cell;
+        return '"'.str_replace('"', '""', $cell).'"';
     }
 }

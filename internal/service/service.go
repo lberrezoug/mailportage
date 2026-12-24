@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -32,6 +33,8 @@ type Service struct {
 	Backoff []time.Duration
 	// Web reaches the administration pages of the destinations.
 	Web http.RoundTripper
+
+	active sync.Map // runs being executed
 }
 
 var DefaultBackoff = []time.Duration{time.Minute, 5 * time.Minute, 15 * time.Minute, time.Hour, 3 * time.Hour}
@@ -62,7 +65,7 @@ func (s *Service) Serve(ctx context.Context) error {
 	if err := s.Engine.Cleanup(ctx); err != nil {
 		return err
 	}
-	n, err := s.Queue.Recover(ctx)
+	n, err := s.Queue.Recover(ctx, nil, 0)
 	if err != nil {
 		return err
 	}
@@ -73,12 +76,19 @@ func (s *Service) Serve(ctx context.Context) error {
 
 	var wg sync.WaitGroup
 	defer wg.Wait()
-	slots := make(chan struct{}, 8) // tasks are short and light
+	slots, handovers := make(chan struct{}, 8), make(chan struct{}, 8) // short and light
 	tick := time.NewTicker(s.Poll)
 	defer tick.Stop()
 	for {
 		if err := s.Queue.Housekeeping(ctx); err != nil && ctx.Err() == nil {
 			s.Log.Error("housekeeping", "error", err)
+		}
+		ids := []string{}
+		s.active.Range(func(id, _ any) bool { ids = append(ids, id.(string)); return true })
+		if n, err := s.Queue.Recover(ctx, ids, 5*time.Minute); err != nil && ctx.Err() == nil {
+			s.Log.Error("lost runs", "error", err)
+		} else if n > 0 {
+			s.Log.Error("runs without a result were closed", "count", n)
 		}
 		for ctx.Err() == nil {
 			j, err := s.Queue.Claim(ctx)
@@ -91,9 +101,11 @@ func (s *Service) Serve(ctx context.Context) error {
 			if j == nil {
 				break
 			}
-			wg.Go(func() { s.execute(ctx, j) })
+			s.active.Store(j.ID, true)
+			wg.Go(func() { defer s.active.Delete(j.ID); s.execute(ctx, j) })
 		}
-		s.tasks(ctx, &wg, slots)
+		s.tasks(ctx, &wg, handovers, true)
+		s.tasks(ctx, &wg, slots, false)
 		select {
 		case <-ctx.Done():
 			return nil
@@ -119,6 +131,10 @@ func (s *Service) execute(ctx context.Context, j *queue.Job) {
 		} else {
 			log.Error("cannot save the result", "error", err)
 		}
+		if i == 1 {
+			// Whatever cannot be stored must not keep the run open.
+			end = queue.End{Status: "failed", Reason: "internal", Refused: end.Refused, SecretDays: end.SecretDays}
+		}
 		time.Sleep(time.Duration(i+1) * time.Second)
 	}
 }
@@ -128,6 +144,12 @@ func failed(reason string) queue.End { return queue.End{Status: "failed", Reason
 func (s *Service) copy(ctx context.Context, j *queue.Job) queue.End {
 	if !j.Allowed {
 		return failed("destination_forbidden")
+	}
+	if j.Moved {
+		return failed("passwords_outdated")
+	}
+	if j.Blocked {
+		return failed("too_many_attempts")
 	}
 	if (j.SourceProfile == "microsoft") != (j.SourceApp != nil) || (j.DestProfile == "microsoft") != (j.DestApp != nil) {
 		return failed("microsoft_access_missing")
@@ -163,7 +185,7 @@ func (s *Service) copy(ctx context.Context, j *queue.Job) queue.End {
 		Source:       engine.Endpoint{Host: j.SourceHost, Port: j.SourcePort, User: j.SourceUser, Password: src, Microsoft: apps[0], Insecure: j.SourceInsecure},
 		Dest:         engine.Endpoint{Host: j.DestHost, Port: j.DestPort, User: j.DestUser, Password: dst, Microsoft: apps[1], Insecure: j.DestInsecure},
 		Folders:      folders.Options{Google: j.SourceProfile == "google", IncludeJunk: j.IncludeJunk, IncludeBin: j.IncludeBin},
-		AfterCutover: j.After, CheckOnly: j.Kind == "check",
+		AfterCutover: j.After, CheckOnly: j.Kind == "check", Scope: j.MailboxID,
 		MinMemoryMB: map[bool]int{true: j.MemoryMB}[j.Kind == "sync"],
 	}
 	bg := context.WithoutCancel(ctx)
@@ -231,10 +253,12 @@ func (s *Service) copy(ctx context.Context, j *queue.Job) queue.End {
 			}
 		},
 		Progress: func(p progress.State) { mu.Lock(); last = &p; mu.Unlock() },
-		Memory: func(mb int) {
-			if err := s.Queue.Reserve(bg, j.ID, mb); err != nil {
+		Memory: func(mb int) bool {
+			ok, err := s.Queue.Reserve(bg, j.ID, mb)
+			if err != nil {
 				s.Log.Error("memory", "error", err)
 			}
+			return ok
 		},
 	})
 	close(done)
@@ -254,10 +278,15 @@ func (s *Service) copy(ctx context.Context, j *queue.Job) queue.End {
 		text = "[...]\n" + text
 	}
 	e := queue.End{Status: string(res.Status), Reason: res.Reason, Code: res.Code, Log: text, Progress: summary(res.State),
-		Report: map[string]any{"plan": res.Plan, "source_folders": res.State.Source, "dest_folders": res.State.Dest, "copied_in": res.State.CopiedIn,
-			"errors": res.State.ErrorLines, "quota_used_kb": res.Dest.QuotaUsed, "quota_max_kb": res.Dest.QuotaMax, "seconds": int(res.Took.Seconds())}}
+		Report: bounded(map[string]any{"plan": res.Plan, "source_folders": res.State.Source, "dest_folders": res.State.Dest, "copied_in": res.State.CopiedIn,
+			"errors": res.State.ErrorLines, "quota_used_kb": res.Dest.QuotaUsed, "quota_max_kb": res.Dest.QuotaMax, "seconds": int(res.Took.Seconds())})}
 	e.Messages, e.Bytes, e.MemoryMB = res.State.SourceMessages, res.State.SourceBytes, res.MemoryMB
 	e.Progressed = res.State.Copied > 0
+	e.Refused = res.Refused
+	if res.Untold && (asked || err != nil) {
+		// Nobody knows what the servers answered: a stop must not hide a refusal.
+		e.Refused = []string{"source", "dest"}
+	}
 	if res.Source.OK && res.Dest.OK {
 		e.Warnings = append([]string{}, res.Plan.Warnings...)
 	}
@@ -265,7 +294,7 @@ func (s *Service) copy(ctx context.Context, j *queue.Job) queue.End {
 		e.Status, e.Reason = "failed", "dest_quota_low"
 	}
 	if res.Reason == "out_of_memory" {
-		e.MemoryMB *= 2 // the engine applies its own ceiling
+		e.MemoryMB = min(2*e.MemoryMB, s.Engine.Ceiling())
 	}
 	if err != nil {
 		s.Log.Error("engine", "run", j.ID, "error", err)
@@ -292,6 +321,12 @@ func (s *Service) copy(ctx context.Context, j *queue.Job) queue.End {
 		}
 		e.RetryAt = &at
 	}
+	if e.Reason == "waiting_memory" {
+		at := time.Now().Add(time.Minute)
+		e.RetryAt = &at
+		j.Attempt-- // not a failure
+		return e
+	}
 	if res.Retry && (e.Progressed || j.Attempt <= len(s.Backoff)) {
 		// A copy that moved forward is resumed quickly, however many times it takes:
 		// a very large mailbox needs several days.
@@ -303,12 +338,26 @@ func (s *Service) copy(ctx context.Context, j *queue.Job) queue.End {
 		e.RetryAt = &at
 	}
 	switch {
-	case e.Reason == "dest_unreachable" || e.Reason == "connection_lost":
-		s.Queue.Health(bg, j.DestHost, false)
+	case e.Reason == "dest_unreachable": // a lost connection may be the fault of the source
+		s.Queue.Health(bg, j.TenantID, j.DestHost, false)
 	case e.Status == "success" || e.Status == "warnings":
-		s.Queue.Health(bg, j.DestHost, true)
+		s.Queue.Health(bg, j.TenantID, j.DestHost, true)
 	}
 	return e
+}
+
+const maxReport = 1 << 20
+
+// bounded keeps the report small: the servers choose how many folders it lists.
+func bounded(r map[string]any) map[string]any {
+	if b, err := json.Marshal(r); err == nil && len(b) <= maxReport {
+		return r
+	}
+	for _, k := range []string{"plan", "source_folders", "dest_folders", "copied_in"} {
+		delete(r, k)
+	}
+	r["truncated"] = true
+	return r
 }
 
 // missingSpace compares what is still to copy with the room left. Servers that

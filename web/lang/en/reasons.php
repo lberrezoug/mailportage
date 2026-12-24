@@ -55,7 +55,7 @@ return [
     ],
     'mailbox_not_allowed' => [
         'title' => 'mailbox not open to MailPortage',
-        'action' => 'Add it to the list of the Microsoft script, then run the script again. Microsoft can take up to an hour. Also check that the mailbox exists.',
+        'action' => 'Add it to the list of the Microsoft script, then run the script again with -AppId followed by the application ID. Microsoft can take up to an hour. Also check that the mailbox exists.',
     ],
     'busy' => [
         'title' => 'server busy',
@@ -91,7 +91,7 @@ return [
     ],
     'ms_secret_expired' => [
         'title' => 'Microsoft secret expired',
-        'action' => 'Run the script again with -NewSecret.',
+        'action' => 'Run the script again with -NewSecret and -AppId followed by the application ID.',
     ],
     'ms_app_disabled' => [
         'title' => 'Microsoft application disabled',
@@ -304,5 +304,9 @@ return [
     'admin_access_missing' => [
         'title' => 'Administrator access expired',
         'action' => 'Give it again.',
+    ],
+    'waiting_memory' => [
+        'title' => 'Waiting for memory on the service',
+        'action' => 'This mailbox starts by itself as soon as other copies end.',
     ],
 ];

@@ -348,7 +348,7 @@ func TestServiceManyInstances(t *testing.T) {
 	}
 
 	// With a budget for three copies, a fourth one waits.
-	p.exec(p.admin, `UPDATE settings SET max_memory_mb = 1200`)
+	p.exec(p.admin, `UPDATE settings SET max_memory_mb = 1200, tenant_memory_percent = 100`)
 	for id := range strings.SplitSeq(p.str(`SELECT string_agg(id::text, ',') FROM mailboxes`), ",") {
 		a.sync(id)
 	}

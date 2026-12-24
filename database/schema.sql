@@ -16,6 +16,7 @@ CREATE TABLE settings (
   max_running        integer NOT NULL DEFAULT 10 CHECK (max_running BETWEEN 1 AND 200),
   max_per_host       integer NOT NULL DEFAULT 5 CHECK (max_per_host > 0), -- see host_limits
   max_memory_mb      integer NOT NULL DEFAULT 6144 CHECK (max_memory_mb >= 512), -- for all running copies together
+  tenant_memory_percent integer NOT NULL DEFAULT 50 CHECK (tenant_memory_percent BETWEEN 10 AND 100), -- share of one customer
   paused             boolean NOT NULL DEFAULT false,
   errors_before_hold integer NOT NULL DEFAULT 10 CHECK (errors_before_hold > 0)
 );
@@ -270,10 +271,23 @@ CREATE INDEX ON auth_failures (tenant_id, at);
 CREATE FUNCTION account_key(p_side text, p_host text, p_user text) RETURNS text LANGUAGE sql IMMUTABLE
 AS $$ SELECT left(encode(sha256(convert_to(p_side || E'\n' || p_host || E'\n' || lower(p_user), 'UTF8')), 'hex'), 32) $$;
 
+-- Whether a sign-in may be tried. Five refusals an hour stop the customer who
+-- caused them; other customers are only stopped by an attack from several sides.
+CREATE FUNCTION too_many_refusals(p_tenant uuid, p_accounts text[]) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp AS $$
+  SELECT (SELECT count(*) FROM auth_failures WHERE tenant_id = p_tenant AND at > now() - interval '1 day')
+       >= greatest(30, 2 * (SELECT count(*) FROM mailboxes WHERE tenant_id = p_tenant))
+    OR EXISTS (SELECT 1 FROM auth_failures WHERE at > now() - interval '1 hour' AND account = ANY (p_accounts)
+         GROUP BY account HAVING count(*) >= 20 OR count(*) FILTER (WHERE tenant_id = p_tenant) >= 5)
+$$;
+
+-- Per customer: the failures of one must not suspend a server for the others.
 CREATE TABLE host_health (
-  host       text PRIMARY KEY,
+  tenant_id  uuid NOT NULL REFERENCES tenants ON DELETE CASCADE,
+  host       text NOT NULL,
   errors     integer NOT NULL DEFAULT 0,
-  hold_until timestamptz
+  hold_until timestamptz,
+  PRIMARY KEY (tenant_id, host)
 );
 
 CREATE TABLE runner_status (
@@ -331,11 +345,18 @@ END $$;
 CREATE FUNCTION check_mailbox() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
-  h text;
+  t transfers;
 BEGIN
-  SELECT dest_host INTO h FROM transfers WHERE id = NEW.transfer_id AND tenant_id = NEW.tenant_id;
-  IF h IS NULL OR destination_allowed(NEW.tenant_id, h, NEW.dest_user) IS NOT TRUE THEN
+  SELECT * INTO t FROM transfers WHERE id = NEW.transfer_id AND tenant_id = NEW.tenant_id;
+  IF t.id IS NULL OR destination_allowed(NEW.tenant_id, t.dest_host, NEW.dest_user) IS NOT TRUE THEN
     RAISE EXCEPTION 'destination_forbidden' USING ERRCODE = 'MP001';
+  END IF;
+  -- An approval covers the servers that were reviewed, those of each mailbox included.
+  IF t.state IN ('approved', 'awaiting_approval') AND NEW.source_host <> t.source_host
+     AND (TG_OP = 'INSERT' OR NEW.source_host IS DISTINCT FROM OLD.source_host)
+     AND NOT EXISTS (SELECT 1 FROM mailboxes m WHERE m.transfer_id = t.id AND m.source_host = NEW.source_host AND m.id <> NEW.id)
+     AND NOT (SELECT trusted AND NOT always_approve FROM tenants WHERE id = t.tenant_id) THEN
+    UPDATE transfers SET state = 'draft', updated_at = clock_timestamp() WHERE id = t.id;
   END IF;
   IF TG_OP = 'INSERT' THEN
     PERFORM 1 FROM tenants WHERE id = NEW.tenant_id FOR UPDATE; -- serialises the count
@@ -348,7 +369,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER mailbox_rules BEFORE INSERT OR UPDATE OF dest_user, transfer_id, tenant_id ON mailboxes
+CREATE TRIGGER mailbox_rules BEFORE INSERT OR UPDATE OF dest_user, source_host, transfer_id, tenant_id ON mailboxes
   FOR EACH ROW EXECUTE FUNCTION check_mailbox();
 
 -- Moving a transfer to another server applies the same rule to all its mailboxes.
@@ -398,19 +419,18 @@ BEGIN
      OR (t.dest_profile <> 'microsoft' AND NOT EXISTS (SELECT 1 FROM secrets WHERE mailbox_id = m.id AND side = 'dest' AND expires_at > now())) THEN
     RAISE EXCEPTION 'passwords_missing' USING ERRCODE = 'MP007';
   END IF;
-  IF (SELECT count(*) FROM auth_failures WHERE tenant_id = m.tenant_id AND at > now() - interval '1 day')
-       >= greatest(30, 2 * (SELECT count(*) FROM mailboxes WHERE tenant_id = m.tenant_id))
-     OR EXISTS (SELECT 1 FROM auth_failures WHERE at > now() - interval '1 hour' AND account IN (
-          account_key('source', coalesce(m.source_host, t.source_host), m.source_user), account_key('dest', t.dest_host, m.dest_user))
-        GROUP BY account HAVING count(*) >= 5) THEN
+  -- Checked again when the run is taken from the queue.
+  IF too_many_refusals(m.tenant_id, ARRAY[account_key('source', coalesce(m.source_host, t.source_host), m.source_user),
+       account_key('dest', t.dest_host, m.dest_user)]) THEN
     RAISE EXCEPTION 'too_many_attempts' USING ERRCODE = 'MP008';
   END IF;
   NEW.priority := m.priority;
-  NEW.memory_mb := CASE WHEN NEW.kind = 'check' THEN 384 ELSE m.memory_mb END;
+  NEW.memory_mb := m.memory_mb;
   NEW.bytes := m.bytes;
   NEW.source_host := coalesce(m.source_host, t.source_host);
   NEW.dest_host := t.dest_host;
-  NEW.dest_lock := t.dest_host || E'\n' || lower(m.dest_user);
+  -- A check writes nothing, and has not proved yet that it may open the mailbox.
+  NEW.dest_lock := CASE WHEN NEW.kind = 'check' THEN 'check ' || m.id ELSE t.dest_host || E'\n' || lower(m.dest_user) END;
   UPDATE mailboxes SET state = CASE
       WHEN NEW.kind = 'check' THEN 'checking'
       WHEN NEW.reason = 'transfer_limit' THEN 'paused_quota'
@@ -442,9 +462,7 @@ BEGIN
   IF destination_allowed(t.tenant_id, a.host, a.admin_user) IS NOT TRUE THEN
     RAISE EXCEPTION 'destination_forbidden' USING ERRCODE = 'MP001';
   END IF;
-  IF (SELECT count(*) FROM auth_failures WHERE tenant_id = t.tenant_id AND at > now() - interval '1 day')
-       >= greatest(30, 2 * (SELECT count(*) FROM mailboxes WHERE tenant_id = t.tenant_id))
-     OR (SELECT count(*) FROM auth_failures WHERE account = account_key('admin', a.host, a.admin_user) AND at > now() - interval '1 hour') >= 5 THEN
+  IF too_many_refusals(t.tenant_id, ARRAY[account_key('admin', a.host, a.admin_user)]) THEN
     RAISE EXCEPTION 'too_many_attempts' USING ERRCODE = 'MP008';
   END IF;
   IF NEW.kind = 'create' THEN
@@ -503,17 +521,19 @@ BEGIN
   RETURN n;
 END $$;
 
--- Sign-in happens before the tenant is known.
+-- Sign-in happens before the tenant is known. A suspended customer has no access.
+CREATE FUNCTION open_account(u users) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+AS $$ SELECT u.disabled_at IS NULL AND (u.tenant_id IS NULL OR EXISTS (SELECT 1 FROM tenants t WHERE t.id = u.tenant_id AND t.status = 'active')) $$;
 CREATE FUNCTION auth_user_by_email(p_email text) RETURNS SETOF users
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
-AS $$ SELECT * FROM users WHERE email = lower(p_email) AND disabled_at IS NULL $$;
+AS $$ SELECT * FROM users u WHERE email = lower(p_email) AND open_account(u) $$;
 CREATE FUNCTION auth_user_by_id(p_id uuid) RETURNS SETOF users
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
-AS $$ SELECT * FROM users WHERE id = p_id AND disabled_at IS NULL $$;
+AS $$ SELECT * FROM users u WHERE id = p_id AND open_account(u) $$;
 
 CREATE FUNCTION auth_user_by_link(p_hash text) RETURNS SETOF users
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
-AS $$ SELECT * FROM users WHERE link_hash = p_hash AND link_expires_at > now() AND disabled_at IS NULL $$;
+AS $$ SELECT * FROM users u WHERE link_hash = p_hash AND link_expires_at > now() AND open_account(u) $$;
 
 CREATE FUNCTION refuse_change() RETURNS trigger LANGUAGE plpgsql
 AS $$ BEGIN RAISE EXCEPTION 'the audit log cannot be changed'; END $$;
@@ -524,7 +544,7 @@ CREATE TRIGGER audit_is_append_only BEFORE UPDATE ON audit_log FOR EACH ROW EXEC
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION current_tenant() TO mp_app, mp_admin, mp_runner;
 GRANT EXECUTE ON FUNCTION destination_allowed(uuid, text, text) TO mp_app, mp_admin, mp_runner;
-GRANT EXECUTE ON FUNCTION account_key(text, text, text), queue_waiting() TO mp_runner;
+GRANT EXECUTE ON FUNCTION account_key(text, text, text), too_many_refusals(uuid, text[]), queue_waiting() TO mp_runner;
 GRANT EXECUTE ON FUNCTION request_launch(uuid) TO mp_app;
 GRANT EXECUTE ON FUNCTION auth_user_by_email(text), auth_user_by_id(uuid), auth_user_by_link(text) TO mp_app;
 

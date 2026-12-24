@@ -12,6 +12,7 @@ use App\Services\Migrations;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -84,7 +85,11 @@ final class DestinationController
         if ($this->destination->waitingPasswords($transfer) === 0) {
             throw ValidationException::withMessages(['code' => __('destination.already_taken')]);
         }
-        $list = $this->destination->takePasswords($transfer) ?? throw ValidationException::withMessages(['code' => __('destination.no_answer')]);
+        // The request waits for the copy service: one at a time for each customer.
+        $list = Cache::lock('handover:'.$transfer->tenant_id, 40)->get(fn (): ?array => $this->destination->takePasswords($transfer));
+        if (! is_array($list)) {
+            throw ValidationException::withMessages(['code' => __('destination.no_answer')]);
+        }
 
         return new Response(CsvWriter::write([[__('migrations.dest_account'), __('destination.password')], ...$list]), 200,
             ['Content-Type' => 'text/csv; charset=utf-8', 'Content-Disposition' => 'attachment; filename="mailportage-passwords.csv"', 'Cache-Control' => 'no-store']);

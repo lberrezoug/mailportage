@@ -12,6 +12,7 @@ use App\Http\Middleware\EnterTenant;
 use App\Http\Middleware\RequireTwoFactor;
 use Illuminate\Support\Facades\Route;
 
+// Each limit has its own name: without it, they would all share one counter.
 Route::get('/login', [SignInController::class, 'form'])->name('login');
 Route::post('/login', [SignInController::class, 'signIn']);
 Route::get('/language/{language}', [SignInController::class, 'language']);
@@ -23,7 +24,7 @@ Route::post('/access/{token}', [AccessLinkController::class, 'save'])->where('to
 Route::middleware('auth')->group(function (): void {
     Route::post('/logout', [SignInController::class, 'signOut']);
     Route::get('/two-factor', [TwoFactorController::class, 'form']);
-    Route::post('/two-factor', [TwoFactorController::class, 'enable'])->middleware('throttle:10,5');
+    Route::post('/two-factor', [TwoFactorController::class, 'enable'])->middleware('throttle:10,5,r1');
 });
 
 Route::middleware(['auth', RequireTwoFactor::class, EnterTenant::class])->group(function (): void {
@@ -31,7 +32,7 @@ Route::middleware(['auth', RequireTwoFactor::class, EnterTenant::class])->group(
     Route::controller(MigrationController::class)->prefix('migrations')->group(function (): void {
         Route::get('/', 'index');
         Route::get('/new', 'create');
-        Route::post('/', 'store')->middleware('throttle:60,60');
+        Route::post('/', 'store')->middleware('throttle:60,60,r2');
         Route::get('/microsoft365.ps1', 'script');
         Route::prefix('{transfer}')->whereUuid('transfer')->group(function (): void {
             Route::get('/', 'show');
@@ -40,7 +41,7 @@ Route::middleware(['auth', RequireTwoFactor::class, EnterTenant::class])->group(
             Route::get('/accounts', 'accounts');
             Route::post('/accounts', 'addAccount');
             Route::get('/template.csv', 'template');
-            Route::post('/import', 'import')->middleware('throttle:30,10');
+            Route::post('/import', 'import')->middleware('throttle:30,10,r3');
             Route::post('/check', 'check');
             Route::get('/results', 'results');
             Route::get('/problems.csv', 'problems');
@@ -57,15 +58,15 @@ Route::middleware(['auth', RequireTwoFactor::class, EnterTenant::class])->group(
         });
     });
     Route::controller(DestinationController::class)->prefix('migrations/{transfer}/destination')->whereUuid('transfer')->group(function (): void {
-        Route::post('/', 'access')->middleware('throttle:20,10');
+        Route::post('/', 'access')->middleware('throttle:20,10,r4');
         Route::delete('/', 'forget');
-        Route::post('/create', 'create')->middleware('throttle:20,10');
-        Route::post('/passwords.csv', 'passwords')->middleware('throttle:20,10');
+        Route::post('/create', 'create')->middleware('throttle:20,10,r5');
+        Route::post('/passwords.csv', 'passwords')->middleware('throttle:20,10,r6');
     });
     Route::get('/users', [UserController::class, 'index']);
-    Route::post('/users', [UserController::class, 'invite'])->middleware('throttle:30,60');
-    Route::post('/users/{user}/invitation', [UserController::class, 'resend'])->whereUuid('user')->middleware('throttle:30,60');
-    Route::post('/users/{user}/two-factor', [UserController::class, 'resetTwoFactor'])->whereUuid('user');
+    Route::post('/users', [UserController::class, 'invite'])->middleware('throttle:30,60,r7');
+    Route::post('/users/{user}/invitation', [UserController::class, 'resend'])->whereUuid('user')->middleware('throttle:30,60,r8');
+    Route::post('/users/{user}/two-factor', [UserController::class, 'resetTwoFactor'])->whereUuid('user')->middleware('throttle:30,60,r9');
     Route::delete('/users/{user}', [UserController::class, 'remove'])->whereUuid('user');
 
     Route::get('/transfers/{transfer}/status', [TransferStatusController::class, 'show'])->whereUuid('transfer');

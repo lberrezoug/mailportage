@@ -22,17 +22,25 @@ final class TwoFactorController
         if ($request->user()->totp_confirmed_at !== null) {
             return redirect($request->session()->get('two_factor') === $request->user()->id ? '/' : '/login');
         }
-        $secret = $request->session()->get('two_factor_secret') ?? $this->totp->generateSecretKey(32);
-        $request->session()->put('two_factor_secret', $secret);
+        $secret = $this->pending($request) ?? $this->totp->generateSecretKey(32);
+        $request->session()->put('two_factor_secret', ['user' => $request->user()->id, 'secret' => $secret]);
         $svg = (new Writer(new ImageRenderer(new RendererStyle(200, 0), new SvgImageBackEnd)))
             ->writeString($this->totp->getQRCodeUrl((string) config('app.name'), $request->user()->email, $secret));
 
         return view('auth.two-factor', ['qr' => substr($svg, (int) strpos($svg, '<svg')), 'secret' => trim(chunk_split($secret, 4, ' '))]);
     }
 
+    /** The secret shown to this person, never one shown to somebody else in the same browser. */
+    private function pending(Request $request): ?string
+    {
+        $kept = $request->session()->get('two_factor_secret');
+
+        return is_array($kept) && $kept['user'] === $request->user()->id ? $kept['secret'] : null;
+    }
+
     public function enable(Request $request): View|RedirectResponse
     {
-        $secret = $request->session()->get('two_factor_secret');
+        $secret = $this->pending($request);
         if ($secret === null || $request->user()->totp_confirmed_at !== null) {
             return redirect('/two-factor');
         }

@@ -18,21 +18,30 @@ type Task struct {
 	PublicKey                      []byte
 	SecretDays                     int
 	Created                        time.Time
+	Blocked                        bool // too many refused passwords meanwhile
 }
 
-func (q *Queue) ClaimTask(ctx context.Context) (*Task, error) {
+// ClaimTask takes the next task, fairly. Handovers are asked for separately:
+// somebody waits for them in front of a page.
+func (q *Queue) ClaimTask(ctx context.Context, handover bool) (*Task, error) {
 	t := &Task{}
 	err := q.DB.QueryRow(ctx, `
-WITH next AS (SELECT k.id FROM tasks k JOIN tenants c ON c.id = k.tenant_id CROSS JOIN settings s
-  WHERE k.state = 'queued' AND c.status = 'active' AND (NOT s.paused OR k.kind = 'handover')
-  ORDER BY k.kind = 'handover' DESC, k.created_at LIMIT 1 FOR UPDATE OF k SKIP LOCKED),
+WITH running AS (SELECT k.tenant_id, a.host, lower(a.admin_user) admin FROM tasks k LEFT JOIN dest_admins a ON a.transfer_id = k.transfer_id
+  WHERE k.state = 'running' AND (k.kind = 'handover') = $1),
+next AS (SELECT k.id FROM tasks k JOIN tenants c ON c.id = k.tenant_id LEFT JOIN dest_admins a ON a.transfer_id = k.transfer_id CROSS JOIN settings s
+  WHERE k.state = 'queued' AND (k.kind = 'handover') = $1 AND c.status = 'active' AND ($1 OR NOT s.paused)
+    AND (SELECT count(*) FROM running x WHERE x.tenant_id = k.tenant_id) < 2
+    -- one sign-in at a time for an administrator: refusals are counted in between
+    AND ($1 OR NOT EXISTS (SELECT 1 FROM running x WHERE x.host = a.host AND x.admin = lower(a.admin_user)))
+  ORDER BY (SELECT count(*) FROM running x WHERE x.tenant_id = k.tenant_id), k.created_at LIMIT 1 FOR UPDATE OF k SKIP LOCKED),
 mine AS (UPDATE tasks k SET state = 'running' FROM next WHERE k.id = next.id RETURNING k.*)
 SELECT k.id, k.tenant_id, k.transfer_id, k.kind, t.dest_host, coalesce(a.host, ''), coalesce(a.admin_user, ''), a.sealed,
-  c.wrapped_private_key, c.public_key, k.public_key, c.secret_days, k.created_at
+  c.wrapped_private_key, c.public_key, k.public_key, c.secret_days, k.created_at,
+  a.host IS NOT NULL AND too_many_refusals(k.tenant_id, ARRAY[account_key('admin', a.host, a.admin_user)])
 FROM mine k JOIN transfers t ON t.id = k.transfer_id JOIN tenants c ON c.id = k.tenant_id
-LEFT JOIN dest_admins a ON a.transfer_id = t.id AND a.expires_at > now() AND destination_allowed(k.tenant_id, a.host, a.admin_user)`).Scan(
+LEFT JOIN dest_admins a ON a.transfer_id = t.id AND a.expires_at > now() AND destination_allowed(k.tenant_id, a.host, a.admin_user)`, handover).Scan(
 		&t.ID, &t.TenantID, &t.TransferID, &t.Kind, &t.DestHost, &t.AdminHost, &t.AdminUser, &t.AdminSealed,
-		&t.WrappedKey, &t.TenantKey, &t.PublicKey, &t.SecretDays, &t.Created)
+		&t.WrappedKey, &t.TenantKey, &t.PublicKey, &t.SecretDays, &t.Created, &t.Blocked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

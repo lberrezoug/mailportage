@@ -17,14 +17,14 @@ import (
 // only lose them.
 const handoverWait = 20 * time.Second
 
-func (s *Service) tasks(ctx context.Context, wg *sync.WaitGroup, slots chan struct{}) {
+func (s *Service) tasks(ctx context.Context, wg *sync.WaitGroup, slots chan struct{}, handover bool) {
 	for ctx.Err() == nil {
 		select {
 		case slots <- struct{}{}:
 		default:
 			return
 		}
-		t, err := s.Queue.ClaimTask(ctx)
+		t, err := s.Queue.ClaimTask(ctx, handover)
 		if err != nil || t == nil {
 			<-slots
 			if err != nil && ctx.Err() == nil {
@@ -39,7 +39,11 @@ func (s *Service) tasks(ctx context.Context, wg *sync.WaitGroup, slots chan stru
 func (s *Service) task(ctx context.Context, t *queue.Task) {
 	log := s.Log.With("task", t.ID, "tenant", t.TenantID, "kind", t.Kind)
 	bg := context.WithoutCancel(ctx)
-	ctx, cancel := context.WithTimeout(ctx, time.Hour)
+	limit := time.Hour
+	if t.Kind == "compare" {
+		limit = 3 * time.Minute // three requests
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var err error
 	switch t.Kind {
@@ -81,6 +85,9 @@ func split(address string) (name, domain string) {
 }
 
 func (s *Service) mailboxes(ctx context.Context, t *queue.Task) error {
+	if t.Blocked {
+		return failure("too_many_attempts")
+	}
 	if t.AdminSealed == nil {
 		return failure("admin_access_missing")
 	}

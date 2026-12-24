@@ -50,6 +50,7 @@ the copy stops at the first refusal, waits for the new password and then resumes
 | copies per customer | 3 |
 | copies per server (Gmail and Microsoft 365 excepted) | 5 |
 | memory for all copies | 6 GB |
+| share of this memory for one customer (`tenant_memory_percent`) | 50 %, set 100 when there is only one |
 
 ## Try it
 
@@ -59,6 +60,12 @@ docker compose -f compose.yml -f compose.dev.yml up -d --build      # http://127
 docker compose exec web php artisan mailportage:customer "Company" "Ann" ann@example.org
 docker compose exec web php artisan mailportage:approve             # first migration of each customer: list, then approve
 ```
+
+## Behind HTTPS
+
+Set in `.env`, then restart: `APP_URL` (the `https://` address, used in every email), `SESSION_SECURE_COOKIE=true`, and
+`MP_TRUSTED_PROXIES` (the exact address of the proxy, or `gateway` when it runs on the same machine). The service refuses to run with an `https://` address and no trusted proxy: all visitors would
+share one limit of sign-in attempts. Emails are only sent to a server that offers TLS (`MAIL_REQUIRE_TLS`).
 
 ## Layout
 
@@ -91,6 +98,8 @@ Run the service on a dedicated host, with rootless Docker.
 - IMAP carries messages and folders only: no contacts, calendars, rules or signatures.
 - Messages are identified by `Message-Id`. Two different messages with the same identifier in one folder count as one;
   the run then ends with a warning.
+- With open registration of destinations, a manager can find out that an address or a domain already belongs to another
+  customer of the service (not which one): reserve the domains of your customers, or invite only people you know.
 - SmarterMail does not return the `Received` header in a partial fetch, and rewrites two malformed identifiers
   (duplicated header, bytes that are not UTF-8): such messages are copied again at each run.
 

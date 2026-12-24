@@ -72,13 +72,28 @@ func TestSignInRefusedDuringTheCopy(t *testing.T) {
 		"- msg INBOX/122 {0} S[40161] F[] I[23-Dec-2026] could not be fetched: * BYE Server shutting down.; 149 NO [AUTHENTICATIONFAILED] Authentication failed.": "source",
 		`- msg INBOX/1 {2} could not append ( Subject:[hi], Date:["x"], Size:[2], Flags:[] ) to folder INBOX: Error; 12 NO LOGIN failed.`:                         "dest",
 		`- msg INBOX/1 {2} could not append ( Subject:[NO LOGIN failed [AUTHENTICATIONFAILED]], Date:["x"], Size:[2] ) to folder INBOX: too big`:                  "",
-		"- msg INBOX/122 {0} could not be fetched: socket closed":                                                                                                 "",
-		"Host1: folder [AUTHENTICATIONFAILED] has 3 messages":                                                                                                     "",
+		// The sender of a message chooses its subject.
+		`- msg INBOX/1 {2} could not append ( Subject:[x could not be fetched: NO LOGIN failed], Date:["x"], Size:[2] ) to folder INBOX: too big`: "",
+		"- msg INBOX/122 {0} could not be fetched: socket closed":                                                                                 "",
+		"Host1: folder [AUTHENTICATIONFAILED] has 3 messages":                                                                                     "",
 	} {
 		p := New()
 		p.Line(l)
 		if p.AuthLost != want {
 			t.Errorf("%q: %q", l, p.AuthLost)
 		}
+	}
+}
+
+func TestSubjectIsNotANetworkError(t *testing.T) {
+	p := New()
+	p.Line(`Err 1/3: - msg INBOX/1 {2} could not append ( Subject:[connection reset, broken pipe], Date:["x"], Size:[2] ) to folder INBOX: too big`)
+	p.Line(`Err 2/3: - msg INBOX/1 {2} could not append ( Subject:[broken pipe`)
+	if p.NetworkErrors != 0 {
+		t.Error("a subject was read as a network error")
+	}
+	p.Line(`Err 3/3: - msg INBOX/1 {2} could not append ( Subject:[x], Date:["x"], Size:[2] ) to folder INBOX: socket closed`)
+	if p.NetworkErrors != 1 || len(p.ErrorLines) != 3 {
+		t.Errorf("%+v", p.State)
 	}
 }

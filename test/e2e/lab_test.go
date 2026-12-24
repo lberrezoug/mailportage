@@ -37,6 +37,7 @@ const (
 	dovHost  = "imap.dovecot.test"
 	smHost   = "mail.smarter.test"
 	sm2Host  = "mail.second.test"
+	evilHost = "imap.hostile.test" // played by the test program itself
 	smImage  = "smartertools/smartermail:100.0.9847"
 	dovImage = "dovecot/dovecot:2.4.5"
 	// Characters that break naive scripts: separators, quotes, shell, accents, trailing space.
@@ -75,7 +76,7 @@ func makeCerts(dir string) {
 	caPool.AppendCertsFromPEM(caPEM)
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	leaf := &x509.Certificate{SerialNumber: big.NewInt(2), Subject: pkix.Name{CommonName: srcHost}, NotBefore: time.Now().Add(-time.Hour),
-		NotAfter: time.Now().Add(24 * time.Hour), DNSNames: []string{srcHost, dovHost, smHost, sm2Host, "webmail.second.test"},
+		NotAfter: time.Now().Add(24 * time.Hour), DNSNames: []string{srcHost, dovHost, smHost, sm2Host, "webmail.second.test", evilHost},
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, _ = x509.CreateCertificate(rand.Reader, leaf, ca, &key.PublicKey, caKey)
 	kb, _ := x509.MarshalPKCS8PrivateKey(key)
@@ -233,7 +234,7 @@ func TestMain(m *testing.M) {
 	must("network", "create", "--internal", "--label", "mp.lab=1", labNet)
 	eng.AllowCIDR = []string{must("network", "inspect", "-f", "{{(index .IPAM.Config 0).Subnet}}", labNet)}
 	host, _ := os.Hostname()
-	must("network", "connect", labNet, host)
+	must("network", "connect", "--alias", evilHost, labNet, host)
 	dovecot(dir, "mp-lab-src", srcHost)
 	dovecot(dir, "mp-lab-dov", dovHost)
 	if err := smartermail(dir); err != nil {

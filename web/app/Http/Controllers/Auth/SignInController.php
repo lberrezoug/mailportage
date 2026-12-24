@@ -7,8 +7,8 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
@@ -26,7 +26,9 @@ final class SignInController
     public function signIn(Request $request): RedirectResponse
     {
         $data = $request->validate(['email' => 'required|string|max:320', 'password' => 'required|string|max:1000', 'code' => 'nullable|string|max:40']);
-        $keys = ['login:'.hash('sha256', strtolower($data['email'])) => 5, 'login-ip:'.$request->ip() => 30];
+        $email = hash('sha256', strtolower($data['email']));
+        // The strict limit includes the visitor's address: nobody can lock out somebody else.
+        $keys = ["login:$email:".$request->ip() => 5, 'login-ip:'.$request->ip() => 30, "login-all:$email" => 50];
         foreach ($keys as $key => $max) {
             if (RateLimiter::tooManyAttempts($key, $max)) {
                 throw ValidationException::withMessages(['email' => __('auth.wait', ['minutes' => (int) ceil(RateLimiter::availableIn($key) / 60)])]);
@@ -36,13 +38,22 @@ final class SignInController
         foreach (array_keys($keys) as $key) {
             RateLimiter::hit($key, self::WAIT);
         }
-        $user = $this->accounts->provider()->retrieveByCredentials($data);
+        // Other letters could be folded by the database only, and give a second set of attempts.
+        $user = Str::isAscii($data['email']) ? $this->accounts->provider()->retrieveByCredentials($data) : null;
         if ($user === null) {
-            Hash::make($data['password']); // same duration as for a known address
+            $this->accounts->provider()->pretend($data['password']);
         }
         $valid = $user !== null && $this->accounts->provider()->validateCredentials($user, $data);
         $enrolled = $user?->totp_confirmed_at !== null;
-        if (! $valid || ($enrolled && ! $this->accounts->verifySecondFactor($user, (string) ($data['code'] ?? '')))) {
+        if ($valid && $enrolled) {
+            // Whoever gets this far knows the password: from anywhere, few codes may be tried.
+            $codes = 'login-code:'.$user->id;
+            $valid = ! RateLimiter::tooManyAttempts($codes, 5);
+            RateLimiter::hit($codes, self::WAIT);
+            $valid = $valid && $this->accounts->verifySecondFactor($user, (string) ($data['code'] ?? ''));
+            $valid && RateLimiter::clear($codes);
+        }
+        if (! $valid) {
             if ($user !== null) {
                 $this->accounts->record($user, 'account.sign_in_refused');
             }
@@ -56,8 +67,8 @@ final class SignInController
 
     private function open(Request $request, User $user, bool $enrolled): void
     {
+        $request->session()->invalidate(); // nothing is kept from another person
         Auth::login($user);
-        $request->session()->regenerate();
         if ($enrolled) {
             $request->session()->put('two_factor', $user->id);
             $this->accounts->signedIn($user);

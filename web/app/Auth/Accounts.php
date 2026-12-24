@@ -43,13 +43,19 @@ final class Accounts
         $user->isOperator() ? $write() : $this->tenancy->run((string) $user->tenant_id, $write);
     }
 
+    /** Addresses sent by email never depend on the request: a visitor chooses its Host header. */
+    private static function address(string $path): string
+    {
+        return rtrim((string) config('app.url'), '/').$path;
+    }
+
     /** Sends a one-time link. Only its hash is stored. */
     public function sendLink(User $user, string $kind): void
     {
         $token = Str::random(64);
         $expires = $kind === 'invitation' ? now()->addDays(3) : now()->addHour();
         $this->update($user, ['link_kind' => $kind, 'link_hash' => hash('sha256', $token), 'link_expires_at' => $expires]);
-        Mail::to($user->email)->send(new AccountLink($kind, url("/access/$token")));
+        Mail::to($user->email)->send(new AccountLink($kind, self::address("/access/$token")));
     }
 
     public function setPassword(User $user, #[\SensitiveParameter] string $password): void
@@ -119,7 +125,7 @@ final class Accounts
     {
         $this->update($user, ['totp_secret' => null, 'totp_confirmed_at' => null, 'totp_last_step' => 0, 'recovery_codes' => null]);
         $this->closeSessions($user);
-        Mail::to($user->email)->send(new AccountLink('two_factor_reset', url('/login')));
+        Mail::to($user->email)->send(new AccountLink('two_factor_reset', self::address('/login')));
     }
 
     public function closeSessions(User $user): void

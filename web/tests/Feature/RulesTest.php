@@ -112,10 +112,19 @@ class RulesTest extends TestCase
             $fail('INFO@example.org', $a);
         }
         $this->actingAs($alice)->withSession(['two_factor' => $alice->id])->postJson("/transfers/{$t->id}/check")->assertStatus(422)->assertJson(['error' => 'too_many_attempts']);
-        // Another customer aiming at the same mailbox does not get a fresh allowance.
+        // The mistakes of one customer do not stop another one...
         [$u] = $this->transfer($b, $bob);
-        $this->actingAs($bob)->withSession(['two_factor' => $bob->id])->postJson("/transfers/{$u->id}/check")->assertStatus(422)->assertJson(['error' => 'too_many_attempts']);
-        // Neither does a customer who changes the target each time.
+        $this->actingAs($bob)->withSession(['two_factor' => $bob->id])->postJson("/transfers/{$u->id}/check")->assertOk()->assertJson(['queued' => 1]);
+        $this->owner()->table('runs')->delete();
+        // ...but an attack from several customers stops.
+        foreach (range(1, 5) as $i) {
+            $c = $this->tenant("C$i");
+            foreach (range(1, 3) as $_) {
+                $fail('info@example.org', $c);
+            }
+        }
+        $this->postJson("/transfers/{$u->id}/check")->assertStatus(422)->assertJson(['error' => 'too_many_attempts']);
+        // A customer who changes the target each time is stopped too.
         foreach (range(1, 30) as $i) {
             $fail("user$i@example.org", $b);
         }

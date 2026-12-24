@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\UserProvider;
 use Illuminate\Contracts\Hashing\Hasher;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -49,8 +50,21 @@ final class TenantUserProvider implements UserProvider
     public function validateCredentials(Authenticatable $user, array $credentials): bool
     {
         $hash = $user->getAuthPassword();
+        if (! is_string($hash) || $hash === '') {
+            return $this->pretend((string) ($credentials['password'] ?? ''));
+        }
 
-        return is_string($hash) && $hash !== '' && $this->hasher->check((string) ($credentials['password'] ?? ''), $hash);
+        return $this->hasher->check((string) ($credentials['password'] ?? ''), $hash);
+    }
+
+    /** Same work as for a real account: the duration must not tell whether it exists. */
+    public function pretend(#[\SensitiveParameter] string $password): false
+    {
+        static $hash = null;
+        $hash ??= Cache::rememberForever('nobody', fn (): string => $this->hasher->make(bin2hex(random_bytes(16))));
+        $this->hasher->check($password, $hash);
+
+        return false;
     }
 
     public function rehashPasswordIfRequired(Authenticatable $user, array $credentials, bool $force = false): void {}

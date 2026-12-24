@@ -56,6 +56,11 @@ func run() int {
 	if len(p.Inspect) > 0 {
 		reports := make([]job.SideReport, len(p.Inspect))
 		for i, s := range p.Inspect {
+			if i > 0 && !reports[i-1].OK {
+				// Only the first refusal is shown: do not try the next password for nothing.
+				reports[i].Reason = "skipped"
+				continue
+			}
 			reports[i] = imapc.Inspect(s, string(p.Files[s.PassFile]), p.Files[s.CAFile])
 		}
 		if err := json.NewEncoder(os.Stdout).Encode(reports); err != nil {

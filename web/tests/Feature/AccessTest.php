@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Auth\Accounts;
 use App\Mail\AccountLink;
 use App\Models\User;
+use App\Providers\AppServiceProvider;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
@@ -74,7 +76,7 @@ class AccessTest extends TestCase
         $this->get('/users')->assertRedirect('/two-factor');
         $this->getJson('/transfers/00000000-0000-4000-8000-000000000000/status')->assertForbidden();
         $this->get('/two-factor')->assertOk()->assertSee('<svg', false);
-        $this->secret = session('two_factor_secret');
+        $this->secret = session('two_factor_secret')['secret'];
         $this->post('/two-factor', ['code' => '000000'])->assertSessionHasErrors('code');
         $this->post('/two-factor', ['code' => $this->code()])->assertOk()->assertSee('class="keys"', false);
         auth()->forgetGuards(); // a new request reads the person again
@@ -117,6 +119,101 @@ class AccessTest extends TestCase
         }
         $this->signIn($user, $this->code())->assertSessionHasErrors('email');
         $this->assertGuest();
+    }
+
+    public function test_nobody_can_lock_somebody_else_out(): void
+    {
+        [$user] = $this->enrolled($this->tenant('A'));
+        $this->serverVariables = ['REMOTE_ADDR' => '198.51.100.7'];
+        foreach (range(1, 8) as $_) {
+            $this->signIn($user, '1', 'wrong')->assertSessionHasErrors('email');
+        }
+        foreach (range(1, 25) as $_) {
+            $this->post('/password/forgotten', ['email' => 'nobody@example.org']);
+        }
+        $this->serverVariables = ['REMOTE_ADDR' => '198.51.100.8'];
+        $this->signIn($user, $this->code())->assertRedirect('/');
+    }
+
+    public function test_few_codes_may_be_tried_from_anywhere_once_the_password_is_known(): void
+    {
+        [$user] = $this->enrolled($this->tenant('A'));
+        foreach (range(1, 5) as $i) {
+            $this->serverVariables = ['REMOTE_ADDR' => "198.51.100.$i"];
+            $this->signIn($user, '000000')->assertSessionHasErrors('email');
+        }
+        $this->serverVariables = ['REMOTE_ADDR' => '198.51.100.99'];
+        $this->signIn($user, $this->code())->assertSessionHasErrors('email');
+        $this->assertGuest();
+    }
+
+    public function test_letters_folded_by_the_database_give_no_extra_attempts(): void
+    {
+        [$user] = $this->enrolled($this->tenant('A'));
+        $this->owner()->table('users')->where('id', $user->id)->update(['email' => 'kim@example.org']);
+        $this->post('/login', ['email' => "\u{212A}im@example.org", 'password' => 'secret-password', 'code' => $this->code()])->assertSessionHasErrors('email');
+        $this->assertGuest();
+        $this->post('/login', ['email' => 'nobody@example.org', 'password' => "a\0b"])->assertSessionHasErrors('email');
+    }
+
+    public function test_links_do_not_follow_the_host_of_the_request(): void
+    {
+        [$user] = $this->enrolled($this->tenant('A'));
+        config(['app.url' => 'https://migration.example.com/']);
+        $this->post('http://evil.example/password/forgotten', ['email' => $user->email], ['X-Forwarded-Host' => 'evil.example']);
+        Mail::assertSent(AccountLink::class, fn (AccountLink $m): bool => str_starts_with($m->link, 'https://migration.example.com/access/'));
+    }
+
+    public function test_a_suspended_customer_has_no_access(): void
+    {
+        [$user] = $this->enrolled($tenant = $this->tenant('A'));
+        $this->signIn($user, $this->code())->assertRedirect('/');
+        $this->owner()->update("update tenants set status = 'suspended' where id = ?", [$tenant]);
+        auth()->forgetGuards();
+        $this->get('/users')->assertRedirect('/login');
+        $this->signIn($user, $this->code(1))->assertSessionHasErrors('email');
+        $this->assertGuest();
+    }
+
+    public function test_a_secret_shown_to_one_person_is_not_given_to_the_next(): void
+    {
+        [$a, $b] = [$this->user($this->tenant('A')), $this->user($this->tenant('B'))];
+        foreach ([$a, $b] as $u) {
+            $this->owner()->table('users')->where('id', $u->id)->update(['totp_confirmed_at' => null]);
+        }
+        $this->actingAs(auth()->getProvider()->retrieveById($a->id))->get('/two-factor')->assertOk();
+        $first = session('two_factor_secret')['secret'];
+        $this->actingAs(auth()->getProvider()->retrieveById($b->id))->post('/two-factor', ['code' => '000000'])->assertRedirect('/two-factor');
+        $this->get('/two-factor')->assertOk();
+        $this->assertNotSame($first, session('two_factor_secret')['secret']);
+    }
+
+    public function test_an_https_service_refuses_to_run_without_its_proxy(): void
+    {
+        $provider = new AppServiceProvider($this->app);
+        config(['app.url' => 'https://migration.example.com', 'mailportage.trusted_proxies' => ['192.0.2.1']]);
+        $inConsole = new \ReflectionProperty($this->app, 'isRunningInConsole');
+        $inConsole->setValue($this->app, false);
+        $provider->boot();
+        config(['mailportage.trusted_proxies' => []]);
+        try {
+            $provider->boot();
+            $this->fail('accepted');
+        } catch (\RuntimeException $e) {
+            $this->assertStringContainsString('MP_TRUSTED_PROXIES', $e->getMessage());
+        } finally {
+            $inConsole->setValue($this->app, true);
+            TrustProxies::flushState();
+        }
+    }
+
+    public function test_a_two_factor_reset_needs_something_to_reset(): void
+    {
+        $tenant = $this->tenant('A');
+        [$ann, $bob] = [$this->user($tenant), $this->user($tenant)];
+        $this->actingAs($ann)->withSession(['two_factor' => $ann->id])->post("/users/{$bob->id}/two-factor")->assertRedirect('/users');
+        $this->post("/users/{$bob->id}/two-factor")->assertNotFound();
+        Mail::assertSentCount(1);
     }
 
     public function test_the_same_answer_for_known_and_unknown_addresses(): void

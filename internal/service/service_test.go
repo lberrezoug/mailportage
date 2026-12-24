@@ -1,6 +1,8 @@
 package service
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 
 	"mailportage/internal/engine"
@@ -18,5 +20,19 @@ func TestMissingSpace(t *testing.T) {
 	}
 	if !missingSpace(r(11<<20, 0, 0, 10<<10)) || !missingSpace(r(9<<20, 0, 5<<10, 10<<10)) {
 		t.Error("lack of room not seen")
+	}
+}
+
+func TestTheReportStaysSmall(t *testing.T) {
+	many := map[string]progress.FolderSize{}
+	for i := range 30_000 {
+		many[strings.Repeat("x", 100)+strconv.Itoa(i)] = progress.FolderSize{}
+	}
+	r := bounded(map[string]any{"source_folders": many, "seconds": 3})
+	if r["truncated"] != true || r["source_folders"] != nil || r["seconds"] != 3 {
+		t.Error("too large")
+	}
+	if r := bounded(map[string]any{"plan": 1}); r["plan"] != 1 {
+		t.Error("cut for nothing")
 	}
 }

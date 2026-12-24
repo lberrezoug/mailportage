@@ -152,8 +152,8 @@ class ImportTest extends TestCase
         $issues = $this->issues();
         $this->assertSame('source_address_invalid', $issues[4]);
         $this->assertSame('quote_not_closed', $issues[6]);
-        $csv = CsvWriter::write([['=1+1', '+x', '-x', '@x', "\t=x", 'ok', -5, '-5', null]]);
-        $this->assertSame("\xEF\xBB\xBF'=1+1;'+x;'-x;'@x;\"'\t=x\";ok;-5;-5;\r\n", $csv);
+        $csv = CsvWriter::write([['=1+1', '+x', '-x', '@x', "\t=x", 'ok', -5, 'a,=1+1,"b', null]]);
+        $this->assertSame("\xEF\xBB\xBF\"'=1+1\";\"'+x\";\"'-x\";\"'@x\";\"'\t=x\";\"ok\";\"-5\";\"a,=1+1,\"\"b\";\"\"\r\n", $csv);
     }
 
     public function test_an_unclosed_quote_does_not_leak_the_passwords_that_follow(): void

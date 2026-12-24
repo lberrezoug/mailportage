@@ -55,7 +55,7 @@ return [
     ],
     'mailbox_not_allowed' => [
         'title' => 'boîte non ouverte à MailPortage',
-        'action' => 'Ajoutez-la à la liste du script Microsoft, puis relancez le script. Microsoft peut prendre jusqu\'à une heure. Vérifiez aussi que la boîte existe.',
+        'action' => 'Ajoutez-la à la liste du script Microsoft, puis relancez le script avec -AppId, suivi de l\'identifiant de l\'application. Microsoft peut prendre jusqu\'à une heure. Vérifiez aussi que la boîte existe.',
     ],
     'busy' => [
         'title' => 'serveur occupé',
@@ -91,7 +91,7 @@ return [
     ],
     'ms_secret_expired' => [
         'title' => 'secret Microsoft expiré',
-        'action' => 'Relancez le script avec -NewSecret.',
+        'action' => 'Relancez le script avec -NewSecret et -AppId, suivi de l\'identifiant de l\'application.',
     ],
     'ms_app_disabled' => [
         'title' => 'application Microsoft désactivée',
@@ -304,5 +304,9 @@ return [
     'admin_access_missing' => [
         'title' => 'Accès administrateur expiré',
         'action' => 'Donnez-le de nouveau.',
+    ],
+    'waiting_memory' => [
+        'title' => 'En attente de mémoire sur le service',
+        'action' => 'Cette boîte démarrera toute seule dès que d\'autres copies seront finies.',
     ],
 ];

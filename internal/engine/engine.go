@@ -66,6 +66,7 @@ type Request struct {
 	MaxBytes     int64           `json:"max_bytes"`
 	CheckOnly    bool            `json:"check_only"`
 	MinMemoryMB  int             `json:"min_memory_mb,omitempty"` // raised after a copy ran out of memory
+	Scope        string          `json:"scope,omitempty"`         // who checks: checks of others go on meanwhile
 }
 
 type Result struct {
@@ -78,13 +79,17 @@ type Result struct {
 	Took   time.Duration  `json:"took_ns"`
 	// MemoryMB is what the copy was given, computed from its largest folder.
 	MemoryMB int `json:"memory_mb"`
+	// Refused lists the sides that refused the password, even when another
+	// problem is shown. Untold: the job ended before it could say.
+	Refused []string `json:"refused,omitempty"`
+	Untold  bool     `json:"untold,omitempty"`
 }
 
 // Events receives live data. Both functions may be nil.
 type Events struct {
 	Log      func(line string) // already cleaned
 	Progress func(progress.State)
-	Memory   func(mb int) // called once, before the copy starts
+	Memory   func(mb int) bool // called once, before the copy starts; false = no room now
 }
 
 type Engine struct{ Config }
@@ -133,6 +138,10 @@ func (e *Engine) Run(ctx context.Context, rq Request, ev Events) (res Result, er
 		tokens[side], ep.Password = t, t.Value
 	}
 	name := LockName(rq.Dest.Host, rq.Dest.User)
+	if rq.CheckOnly && rq.Scope != "" {
+		// A check writes nothing: it must not hold the mailbox of someone else.
+		name = LockName("check", rq.Scope)
+	}
 	clean := redact.New(rq.Source.Password, rq.Dest.Password)
 	bg := context.WithoutCancel(ctx)
 
@@ -195,21 +204,29 @@ func (e *Engine) Run(ctx context.Context, rq Request, ev Events) (res Result, er
 	}
 
 	var out bytes.Buffer
-	code, err := e.container(ctx, name, ip, rq, job.Payload{Files: files, Inspect: []job.Side{src, dst}}, minMemoryMB, 15*time.Minute, nil,
+	res.Untold = true
+	code, err := e.container(ctx, name, ip, rq, job.Payload{Files: files, Inspect: []job.Side{src, dst}}, minMemoryMB, 8*time.Minute, nil,
 		func(l string) { out.WriteString(l + "\n") })
 	if err != nil {
 		return res, err
+	}
+	var reports []job.SideReport
+	told := json.Unmarshal(out.Bytes(), &reports) == nil && len(reports) == 2
+	if told {
+		res.Untold = false
+		for i, ep := range []Endpoint{rq.Source, rq.Dest} {
+			reports[i].Detail = clean.Line(reports[i].Detail)
+			if r, _ := refusal(reports[i].Detail); !reports[i].OK && reports[i].Reason == "auth" && ep.Microsoft == nil && r != "busy" {
+				res.Refused = append(res.Refused, []string{"source", "dest"}[i])
+			}
+		}
 	}
 	if ctx.Err() != nil {
 		res.Outcome = outcome.Outcome{Status: outcome.Stopped}
 		return res, nil
 	}
-	var reports []job.SideReport
-	if json.Unmarshal(out.Bytes(), &reports) != nil || len(reports) != 2 {
+	if !told {
 		return res, fmt.Errorf("account check failed (code %d)", code)
-	}
-	for i := range reports {
-		reports[i].Detail = clean.Line(reports[i].Detail)
 	}
 	res.Source, res.Dest = reports[0], reports[1]
 	denied, _ := docker(bg, "logs", relay)
@@ -225,8 +242,9 @@ func (e *Engine) Run(ctx context.Context, rq Request, ev Events) (res Result, er
 	}
 
 	res.MemoryMB = e.memory(res.Source.Folders, res.Dest.Folders, rq.MinMemoryMB)
-	if ev.Memory != nil {
-		ev.Memory(res.MemoryMB)
+	if ev.Memory != nil && !ev.Memory(res.MemoryMB) {
+		res.Outcome = outcome.Outcome{Status: outcome.Failed, Reason: "waiting_memory", Retry: true}
+		return res, nil
 	}
 
 	p := progress.New()
@@ -258,6 +276,7 @@ func (e *Engine) Run(ctx context.Context, rq Request, ev Events) (res Result, er
 	copyCtx, giveUp := context.WithCancel(ctx)
 	defer giveUp()
 	res.Code, err = e.container(copyCtx, name, ip, rq, job.Payload{Files: files, Argv: argv}, res.MemoryMB, limit, renewed, func(l string) {
+		l = clean.Line(l) // servers choose folder names and answers: nothing raw goes further
 		changed := p.Line(l)
 		if p.AuthLost != "" {
 			// imapsync would try the refused password dozens of times, and the
@@ -265,15 +284,12 @@ func (e *Engine) Run(ctx context.Context, rq Request, ev Events) (res Result, er
 			giveUp()
 		}
 		if ev.Log != nil {
-			ev.Log(clean.Line(l))
+			ev.Log(l)
 		}
 		if changed && ev.Progress != nil {
 			ev.Progress(p.State)
 		}
 	})
-	for i := range p.ErrorLines {
-		p.ErrorLines[i] = clean.Line(p.ErrorLines[i])
-	}
 	res.State = p.State
 	if err != nil {
 		return res, err
@@ -284,6 +300,9 @@ func (e *Engine) Run(ctx context.Context, rq Request, ev Events) (res Result, er
 	}
 	res.Outcome = outcome.Classify(outcome.End{Code: res.Code, Stopped: ctx.Err() != nil,
 		TimedOut: time.Since(began) >= limit, State: p.State})
+	if side, ok := strings.CutSuffix(res.Reason, "_auth"); ok {
+		res.Refused = append(res.Refused, side)
+	}
 	return res, nil
 }
 
@@ -326,11 +345,15 @@ func (e *Engine) memory(src, dst []job.Folder, atLeast int) int {
 		}
 		total = max(total, sum)
 	}
-	ceiling := e.MaxMemoryMB
-	if ceiling <= 0 {
-		ceiling = 4096
+	return min(max(minMemoryMB, atLeast, 256+int((largest*11+total)/1024)), e.Ceiling())
+}
+
+// Ceiling is the most memory that one copy may use, in megabytes.
+func (e *Engine) Ceiling() int {
+	if e.MaxMemoryMB <= 0 {
+		return 4096
 	}
-	return min(max(minMemoryMB, atLeast, 256+int((largest*11+total)/1024)), ceiling)
+	return e.MaxMemoryMB
 }
 
 var nextSubnet atomic.Uint32
@@ -428,6 +451,18 @@ func (e *Engine) waitReady(ctx context.Context, relay string) error {
 	return errors.New("gateway did not start")
 }
 
+// readLine cuts a line that is too long: servers influence what a job prints.
+func readLine(r *bufio.Reader, most int) (string, error) {
+	var b []byte
+	for {
+		part, err := r.ReadSlice('\n')
+		b = append(b, part[:min(len(part), most-len(b))]...)
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return string(b), err
+		}
+	}
+}
+
 // container runs the job image once and returns its exit code.
 func (e *Engine) container(ctx context.Context, name, relayIP string, rq Request, p job.Payload, memoryMB int, limit time.Duration, renewed <-chan map[string][]byte, line func(string)) (int, error) {
 	mem, cpus := fmt.Sprintf("%dm", memoryMB), e.CPUs
@@ -499,8 +534,12 @@ func (e *Engine) container(ctx context.Context, name, relayIP string, rq Request
 		}
 	})
 	r := bufio.NewReaderSize(pipe, 64<<10)
+	most := 64 << 10
+	if len(p.Inspect) > 0 {
+		most = 32 << 20 // one line with all the folders
+	}
 	for {
-		l, err := r.ReadString('\n')
+		l, err := readLine(r, most)
 		if l != "" {
 			line(strings.TrimRight(l, "\r\n"))
 		}
