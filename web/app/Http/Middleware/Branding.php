@@ -12,12 +12,17 @@ final class Branding
 {
     public function handle(Request $request, Closure $next): Response
     {
+        self::apply();
+
+        return $next($request);
+    }
+
+    public static function apply(): void
+    {
         $names = DB::connection('app')->table('settings')->first(['product_name', 'operator_name']);
         if (($names->product_name ?? '') !== '') {
             config(['app.name' => $names->product_name]);
         }
         config(['mailportage.operator_name' => $names->operator_name ?? '']);
-
-        return $next($request);
     }
 }

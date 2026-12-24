@@ -109,4 +109,11 @@ return [
     'host_limits_help' => 'Une ligne par serveur : son nom, une espace, le nombre de copies. Google et Microsoft limitent chaque compte, pas chaque serveur.',
     'line_invalid' => 'La ligne :line n\'est pas valable.',
     'refused_before' => 'Refusée auparavant : :note',
+    'emails' => 'E-mails',
+    'emails_help' => 'Vérifiez que votre serveur d\'envoi fonctionne : les invitations et les alertes en dépendent.',
+    'test_email' => 'M\'envoyer un e-mail d\'essai',
+    'test_sent' => 'Envoyé à :email. S\'il n\'arrive pas, regardez les indésirables.',
+    'test_failed' => 'L\'envoi a échoué. Le détail est dans le journal du conteneur « web » : docker compose logs web',
+    'deaf' => 'Les alertes par e-mail ne partent pas.',
+    'deaf_help' => 'Le conteneur « alerts » ne donne pas de nouvelles : docker compose logs alerts',
 ];

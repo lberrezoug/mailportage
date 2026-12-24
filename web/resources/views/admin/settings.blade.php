@@ -20,4 +20,6 @@
 <label class="field">{{ __('admin.host_limits') }}<textarea name="host_limits" rows="4" spellcheck="false" autocapitalize="none">{{ old('host_limits', implode("\n", array_map(fn ($l) => $l->host.' '.$l->max_running, $limits))) }}</textarea><span class="soft small hint">{{ __('admin.host_limits_help') }}</span></label></section>
 <div class="do"><button type="submit" class="btn p">{{ __('admin.save') }}</button></div>
 </form>
+<section class="panel stack m"><div class="stack"><h2>{{ __('admin.emails') }}</h2><p class="soft">{{ __('admin.emails_help') }}</p></div>
+<form method="post" action="/admin/settings/test-email">@csrf<div class="do"><button type="submit" class="btn">{{ __('admin.test_email') }}</button></div></form></section>
 @endsection

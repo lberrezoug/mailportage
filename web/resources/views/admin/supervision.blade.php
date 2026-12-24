@@ -20,6 +20,7 @@
 </div></section>
 @endsection
 @section('content')
+@if ($figures->deaf !== false)<div class="note bad" role="alert"><p><strong>{{ __('admin.deaf') }}</strong> {{ __('admin.deaf_help') }}</p></div>@endif
 @if ($waiting)
 <section class="stack m"><h2>{{ trans_choice('admin.waiting', count($waiting), ['count' => count($waiting)]) }}</h2>
 @foreach ($waiting as $w)<x-approval :row="$w"/>@endforeach

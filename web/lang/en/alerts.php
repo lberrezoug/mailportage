@@ -1,0 +1,36 @@
+<?php
+
+return [
+    'title' => 'My alerts',
+    'address' => 'Alerts are sent to :email:',
+    'list_operator' => [
+        'A migration waits for your approval.',
+        'The copy service no longer answers.',
+        'A server is put on hold after too many errors.',
+    ],
+    'list_manager' => [
+        'Your migration is approved or refused by the service.',
+        'Accounts wait for a correction from you.',
+        'A migration is finished.',
+    ],
+    'want' => 'Receive these emails',
+    'want_help' => 'Emails about signing in, such as a new password, are always sent.',
+    'saved' => 'Saved.',
+    'footer' => 'To stop receiving these emails: :link',
+    'test_subject' => 'test email',
+    'test_body' => 'The emails of :app arrive.',
+    'approval_subject' => 'a migration waits for your approval',
+    'approval_body' => '{0} :customer asks to start a migration.|{1} :customer asks to start a migration, 1 account.|[2,*] :customer asks to start a migration, :count accounts.',
+    'silent_subject' => 'the copy service no longer answers',
+    'silent_body' => 'No copy moves forward. Check that the container "runner" is running. Copies will resume where they were.',
+    'server_subject' => 'server on hold, :host',
+    'server_body' => 'The copies of :customer to :host fail. Its new copies to this server wait for a quarter of an hour, then start again by themselves.',
+    'approved_subject' => 'your migration is approved',
+    'approved_body' => '":name" is approved. The copy starts by itself.',
+    'refused_subject' => 'your migration is not approved',
+    'refused_body' => 'The service did not approve ":name". Correct this point, then ask for the start again:',
+    'attention_subject' => '{1} 1 account to correct|[2,*] :count accounts to correct',
+    'attention_body' => '{1} In ":name", 1 account waits for an action from you:|[2,*] In ":name", :count accounts wait for an action from you:',
+    'finished_subject' => 'migration finished',
+    'finished_body' => '{1} ":name" is finished: 1 account is copied.|[2,*] ":name" is finished: all :count accounts are copied.',
+];

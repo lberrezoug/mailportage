@@ -43,7 +43,7 @@ final class Customers
             $db->transaction(function () use ($db, $keys, $tenant, $user, $organisation, $name, $email): void {
                 $db->insert("insert into tenants (id, name, public_key, wrapped_private_key) values (?, ?, decode(?, 'base64'), decode(?, 'base64'))",
                     [$tenant, $organisation, base64_encode($keys['public']), base64_encode($keys['wrapped'])]);
-                $db->insert("insert into users (id, tenant_id, role, name, email) values (?, ?, 'manager', ?, ?)", [$user, $tenant, $name, strtolower($email)]);
+                $db->insert("insert into users (id, tenant_id, role, name, email, language) values (?, ?, 'manager', ?, ?, ?)", [$user, $tenant, $name, strtolower($email), app()->getLocale()]);
             });
         } catch (UniqueConstraintViolationException) {
             return null;
@@ -87,7 +87,7 @@ final class Customers
     {
         $id = (string) Str::uuid();
         try {
-            DB::connection('admin')->insert('insert into users (id, tenant_id, role, name, email) values (?, ?, ?, ?, ?)', [$id, $tenant, $role, $name, strtolower($email)]);
+            DB::connection('admin')->insert('insert into users (id, tenant_id, role, name, email, language) values (?, ?, ?, ?, ?, ?)', [$id, $tenant, $role, $name, strtolower($email), app()->getLocale()]);
         } catch (UniqueConstraintViolationException) {
             return false;
         }

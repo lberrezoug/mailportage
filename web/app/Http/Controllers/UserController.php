@@ -36,7 +36,7 @@ final class UserController
         $id = (string) Str::uuid();
         try {
             DB::connection('app')->table('users')->insert(['id' => $id, 'tenant_id' => $this->tenancy->idOrFail(), 'role' => $data['role'],
-                'name' => $data['name'], 'email' => strtolower($data['email'])]);
+                'name' => $data['name'], 'email' => strtolower($data['email']), 'language' => app()->getLocale()]);
         } catch (UniqueConstraintViolationException) {
             throw ValidationException::withMessages(['email' => __('users.taken')]);
         }

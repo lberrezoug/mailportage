@@ -55,6 +55,8 @@ CREATE TABLE users (
   totp_confirmed_at  timestamptz,
   totp_last_step     bigint NOT NULL DEFAULT 0, -- a code is accepted once
   recovery_codes     text,
+  language           text NOT NULL DEFAULT 'en' CHECK (language ~ '^[a-z]{2}$'),
+  alerts             boolean NOT NULL DEFAULT true, -- wants the emails about migrations
   link_kind          text CHECK (link_kind IN ('invitation', 'reset')),
   link_hash          text UNIQUE,
   link_expires_at    timestamptz,
@@ -295,6 +297,17 @@ CREATE TABLE runner_status (
   id           boolean PRIMARY KEY DEFAULT true CHECK (id),
   heartbeat_at timestamptz NOT NULL DEFAULT now(),
   version      text NOT NULL DEFAULT ''
+);
+
+-- One row while a situation lasts, so that each one is announced once.
+CREATE TABLE alerts (
+  kind      text NOT NULL,
+  subject   text NOT NULL, -- what it is about: a migration, a server
+  tenant_id uuid REFERENCES tenants ON DELETE CASCADE,
+  size      integer NOT NULL DEFAULT 0, -- how many accounts, when it was sent
+  first_at  timestamptz NOT NULL DEFAULT now(),
+  sent_at   timestamptz,
+  PRIMARY KEY (kind, subject)
 );
 
 CREATE TABLE audit_log (
@@ -636,6 +649,7 @@ GRANT UPDATE (stop_requested) ON runs TO mp_admin;
 GRANT SELECT (mailbox_id, tenant_id, side, expires_at, created_at), DELETE ON secrets TO mp_admin;
 GRANT INSERT ON audit_log TO mp_admin;
 GRANT UPDATE, DELETE ON host_health TO mp_admin;
+GRANT SELECT, INSERT, UPDATE, DELETE ON alerts TO mp_admin;
 
 -- Copy service.
 GRANT SELECT ON settings, host_limits, tenants, tls_exceptions, transfers, mailboxes, secrets TO mp_runner;

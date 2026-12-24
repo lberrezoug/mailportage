@@ -3,13 +3,16 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Admin\Supervision;
+use App\Mail\Notice;
 use App\Security\Audit;
 use App\Security\ServerName;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
+use Throwable;
 
 final class SettingsController
 {
@@ -43,6 +46,19 @@ final class SettingsController
         $audit->record('service.settings_changed', null, ['destination_mode' => $data['destination_mode'], 'max_running' => (int) $data['max_running'], 'max_memory_mb' => (int) $data['max_memory_mb']]);
 
         return redirect('/admin/settings')->with('status', __('admin.saved'));
+    }
+
+    public function testEmail(Request $request): RedirectResponse
+    {
+        try {
+            Mail::to($request->user()->email)->send(new Notice('test', [], '/admin/settings'));
+        } catch (Throwable $e) {
+            report($e);
+            // The answer of the mail server may hold its password: it only goes to the log.
+            throw ValidationException::withMessages(['email' => __('admin.test_failed')]);
+        }
+
+        return redirect('/admin/settings')->with('status', __('admin.test_sent', ['email' => $request->user()->email]));
     }
 
     /** @return array<string, int> one server per line, with its number when there is one */

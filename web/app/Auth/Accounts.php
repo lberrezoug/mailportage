@@ -6,6 +6,7 @@ use App\Mail\AccountLink;
 use App\Models\User;
 use App\Security\Audit;
 use App\Tenancy\Tenancy;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +38,27 @@ final class Accounts
             : $this->tenancy->run((string) $user->tenant_id, fn () => DB::connection('app')->table('users')->where('id', $user->id)->update($values));
     }
 
+    /** Opens the session of this person. Nothing is kept from another one but the language just chosen. */
+    public function enter(Request $request, User $user): void
+    {
+        $chosen = $request->session()->get('language');
+        $request->session()->invalidate();
+        Auth::login($user);
+        $request->session()->put('language', $chosen ?? $user->language);
+        $chosen === null ?: $this->speak($user, $chosen);
+    }
+
+    /** Language of the emails, and of the next visits. */
+    public function speak(User $user, string $language): void
+    {
+        $this->update($user, ['language' => $language]);
+    }
+
+    public function wantAlerts(User $user, bool $wanted): void
+    {
+        $this->update($user, ['alerts' => $wanted]);
+    }
+
     public function record(User $user, string $action): void
     {
         $write = fn () => $this->audit->record($action, $user->id, actor: $user);
@@ -44,7 +66,7 @@ final class Accounts
     }
 
     /** Addresses sent by email never depend on the request: a visitor chooses its Host header. */
-    private static function address(string $path): string
+    public static function address(string $path): string
     {
         return rtrim((string) config('app.url'), '/').$path;
     }

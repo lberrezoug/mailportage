@@ -17,8 +17,8 @@ several at once.
 ![Progress of a migration: 48 mailboxes, 24 finished, 3 to correct](docs/images/progress.png)
 
 > [!WARNING]
-> **Not ready for production yet.** The migration and the administration work and are tested, but the PDF report and the
-> email alerts are missing, and there is no upgrade path between versions: a new version may need a new database.
+> **Not ready for production yet.** The migration and the administration work and are tested, but the PDF report is
+> missing, and there is no upgrade path between versions: a new version may need a new database.
 
 ## Contents
 
@@ -36,6 +36,7 @@ several at once.
 - Every account is tested before anything is copied. Start the ones that are ready, or wait until all are.
 - A refused password can be corrected at any time, on either side: the copy resumes where it was.
 - After the first copy, new messages can be copied every day for 14 days, while the mail service is switched over.
+- Emails when a migration is approved or finished, and when accounts need a correction.
 - Missing mailboxes can be created on SmarterMail, and their new passwords downloaded once.
 - English and French, on a computer or a phone.
 
@@ -43,6 +44,7 @@ several at once.
 
 - Administration pages: live supervision, customers and their limits, approval of first migrations, emergency stop,
   audit log and settings.
+- Emails when a migration waits for approval, when a server fails and when the copy service goes silent.
 - Several customers on one installation, each with its own managers and viewers.
 - Many copies at the same time, within limits per customer, per server and for the memory of the machine.
 - A copy interrupted by a crash, a restart or a daily limit of the provider resumes by itself.
@@ -116,6 +118,8 @@ migration.example.com {
     reverse_proxy 127.0.0.1:8083
 }
 ```
+
+Then sign in, open **Settings** and send yourself a test email: invitations and alerts depend on it.
 
 **Backups.** Keep the database and `secrets/master_key` in two different places. Together they open the stored
 passwords; without the key, those passwords are lost and have to be typed again.

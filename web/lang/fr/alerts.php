@@ -1,0 +1,36 @@
+<?php
+
+return [
+    'title' => 'Mes alertes',
+    'address' => 'Les alertes sont envoyées à :email :',
+    'list_operator' => [
+        'Une migration attend votre validation.',
+        'Le service de copie ne répond plus.',
+        'Un serveur est mis en attente après trop d\'erreurs.',
+    ],
+    'list_manager' => [
+        'Votre migration est validée ou refusée par le service.',
+        'Des comptes attendent une correction de votre part.',
+        'Une migration est terminée.',
+    ],
+    'want' => 'Recevoir ces e-mails',
+    'want_help' => 'Les e-mails de connexion, comme un nouveau mot de passe, sont toujours envoyés.',
+    'saved' => 'C\'est enregistré.',
+    'footer' => 'Pour ne plus recevoir ces e-mails : :link',
+    'test_subject' => 'e-mail d\'essai',
+    'test_body' => 'Les e-mails de :app arrivent bien.',
+    'approval_subject' => 'une migration attend votre validation',
+    'approval_body' => '{0} :customer demande à lancer une migration.|{1} :customer demande à lancer une migration, 1 compte.|[2,*] :customer demande à lancer une migration, :count comptes.',
+    'silent_subject' => 'le service de copie ne répond plus',
+    'silent_body' => 'Aucune copie n\'avance. Vérifiez que le conteneur « runner » fonctionne. Les copies reprendront où elles en étaient.',
+    'server_subject' => 'serveur mis en attente, :host',
+    'server_body' => 'Les copies de :customer vers :host échouent. Ses nouveaux lancements vers ce serveur attendent un quart d\'heure, puis reprennent seuls.',
+    'approved_subject' => 'votre migration est validée',
+    'approved_body' => '« :name » est validée. La copie démarre toute seule.',
+    'refused_subject' => 'votre migration n\'est pas validée',
+    'refused_body' => 'Le service n\'a pas validé « :name ». Corrigez ce point, puis demandez de nouveau le lancement :',
+    'attention_subject' => '{1} 1 compte à corriger|[2,*] :count comptes à corriger',
+    'attention_body' => '{1} Dans « :name », 1 compte attend une action de votre part :|[2,*] Dans « :name », :count comptes attendent une action de votre part :',
+    'finished_subject' => 'migration terminée',
+    'finished_body' => '{1} « :name » est terminée : 1 compte est copié.|[2,*] « :name » est terminée : les :count comptes sont copiés.',
+];

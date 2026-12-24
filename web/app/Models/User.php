@@ -21,7 +21,7 @@ class User extends Authenticatable
 
     protected $hidden = ['password', 'totp_secret', 'recovery_codes', 'remember_token', 'link_hash'];
 
-    protected $casts = ['totp_confirmed_at' => 'datetime', 'last_login_at' => 'datetime', 'disabled_at' => 'datetime'];
+    protected $casts = ['totp_confirmed_at' => 'datetime', 'last_login_at' => 'datetime', 'disabled_at' => 'datetime', 'alerts' => 'boolean'];
 
     public function newUniqueId(): string
     {

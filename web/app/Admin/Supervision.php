@@ -36,7 +36,8 @@ final class Supervision
             (select count(*) from runs where state = 'done' and status = 'failed' and finished_at > now() - interval '1 hour') failed,
             (select coalesce(sum((progress->>'copied_bytes')::bigint / greatest(1, extract(epoch from now() - started_at))), 0)
                from runs where state = 'running' and kind = 'sync') rate,
-            pg_database_size(current_database()) size, (select heartbeat_at from runner_status) seen");
+            pg_database_size(current_database()) size, (select heartbeat_at from runner_status) seen,
+            (select sent_at < now() - interval '5 minutes' from alerts where kind = 'watch') deaf");
         $row->seen = $row->seen === null ? null : Carbon::parse($row->seen);
         $row->alive = $row->seen !== null && $row->seen->diffInSeconds(now()) < 60;
 

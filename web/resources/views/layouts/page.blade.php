@@ -27,8 +27,9 @@
 <summary data-word="{{ __('ui.menu_short') }}"><span class="who">{{ auth()->user()?->name ?? config('mailportage.languages')[app()->getLocale()] }}</span></summary>
 <div class="sheet">
 @foreach ($menu as $url => $word)<a class="narrow-only" href="{{ $url }}">{{ $word }}</a>@endforeach
+@if ($in && auth()->user()->role !== 'viewer')<a href="/alerts">{{ __('alerts.title') }}</a>@endif
 @foreach (config('mailportage.languages') as $code => $name)
-@if ($code !== app()->getLocale())<a href="/language/{{ $code }}" lang="{{ $code }}">{{ $name }}</a>@endif
+@if ($code !== app()->getLocale())@if ($in)<form method="post" action="/language/{{ $code }}">@csrf<button type="submit" lang="{{ $code }}">{{ $name }}</button></form>@else<a href="/language/{{ $code }}" lang="{{ $code }}">{{ $name }}</a>@endif @endif
 @endforeach
 @auth<form method="post" action="/logout">@csrf<button type="submit">{{ __('auth.sign_out') }}</button></form>@endauth
 </div>

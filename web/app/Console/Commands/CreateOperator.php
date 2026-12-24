@@ -20,7 +20,7 @@ class CreateOperator extends Command
         app()->setLocale((string) $this->option('locale'));
         $id = (string) Str::uuid();
         try {
-            DB::connection('admin')->insert("insert into users (id, role, name, email) values (?, 'operator', ?, ?)", [$id, $this->argument('name'), strtolower((string) $this->argument('email'))]);
+            DB::connection('admin')->insert("insert into users (id, role, name, email, language) values (?, 'operator', ?, ?, ?)", [$id, $this->argument('name'), strtolower((string) $this->argument('email')), app()->getLocale()]);
         } catch (UniqueConstraintViolationException) {
             $this->error('This address already has an account.');
 

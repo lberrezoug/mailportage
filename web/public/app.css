@@ -47,7 +47,7 @@ main:not(.door){padding-bottom:72px}
 .menu .sheet a,.menu .sheet button{display:flex;align-items:center;min-height:46px;padding:0 14px;border-radius:5px;color:var(--ink);text-decoration:none;font:600 15.5px "Plex",Arial,sans-serif;background:none;border:0;width:100%;cursor:pointer;text-align:left}
 .menu .sheet a:hover,.menu .sheet button:hover{background:var(--wash)}
 .menu .sheet .narrow-only{display:none}
-.menu .sheet form{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
+.menu .sheet form:last-child{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
 
 /* Buttons and fields */
 .btn{display:inline-flex;align-items:center;justify-content:center;min-height:46px;padding:0 20px;border-radius:23px;border:1.5px solid var(--moss);background:transparent;color:var(--moss);font:600 15.5px "Plex",Arial,sans-serif;text-decoration:none;cursor:pointer;text-align:center}

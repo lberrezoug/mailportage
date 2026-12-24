@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Admin\SupervisionController;
+use App\Http\Controllers\AlertController;
 use App\Http\Controllers\Auth\AccessLinkController;
 use App\Http\Controllers\Auth\SignInController;
 use App\Http\Controllers\Auth\TwoFactorController;
@@ -33,6 +34,13 @@ Route::middleware('auth')->group(function (): void {
 });
 
 Route::middleware(['auth', RequireTwoFactor::class])->get('/', fn (Request $request) => redirect($request->user()->isOperator() ? '/admin' : '/migrations'));
+
+Route::middleware(['auth', RequireTwoFactor::class])->controller(AlertController::class)->group(function (): void {
+    Route::get('/alerts', 'show');
+    Route::post('/alerts', 'save');
+});
+// A link only changes the current visit; this one is remembered for the account.
+Route::middleware(['auth', RequireTwoFactor::class])->post('/language/{language}', [SignInController::class, 'language']);
 
 Route::middleware(['auth', RequireTwoFactor::class, EnterOperator::class])->prefix('admin')->group(function (): void {
     Route::controller(SupervisionController::class)->group(function (): void {
@@ -66,6 +74,7 @@ Route::middleware(['auth', RequireTwoFactor::class, EnterOperator::class])->pref
     });
     Route::get('/settings', [SettingsController::class, 'show']);
     Route::post('/settings', [SettingsController::class, 'save']);
+    Route::post('/settings/test-email', [SettingsController::class, 'testEmail'])->middleware('throttle:10,10,a5');
 });
 
 Route::middleware(['auth', RequireTwoFactor::class, EnterTenant::class])->group(function (): void {

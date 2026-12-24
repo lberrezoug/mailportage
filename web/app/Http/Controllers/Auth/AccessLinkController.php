@@ -6,7 +6,6 @@ use App\Auth\Accounts;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
@@ -35,8 +34,7 @@ final class AccessLinkController
         if ($user->totp_confirmed_at !== null) {
             return redirect('/login')->with('status', __('auth.password_saved'));
         }
-        $request->session()->invalidate(); // nothing is kept from another person
-        Auth::login($user);
+        $this->accounts->enter($request, $user);
 
         return redirect('/two-factor');
     }

@@ -255,7 +255,7 @@ class MigrationPagesTest extends TestCase
                 $this->assertStringNotContainsString($code, Reasons::explain($transfer, $code)['action'], "$language: $code");
             }
         }
-        foreach (['migrations', 'results', 'import', 'prepare', 'reasons', 'ui', 'destination', 'messages', 'admin', 'audit', 'auth', 'users'] as $file) {
+        foreach (['migrations', 'results', 'import', 'prepare', 'reasons', 'ui', 'destination', 'messages', 'admin', 'audit', 'auth', 'users', 'alerts'] as $file) {
             $this->assertSame(array_keys(Arr::dot(require lang_path("en/$file.php"))), array_keys(Arr::dot(require lang_path("fr/$file.php"))), $file);
         }
         DB::connection('app');

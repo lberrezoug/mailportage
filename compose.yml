@@ -36,7 +36,7 @@ services:
 
   web:
     image: mp-web:local
-    environment:
+    environment: &web
       APP_NAME: ${APP_NAME}
       APP_ENV: production
       APP_KEY: ${APP_KEY}
@@ -63,6 +63,18 @@ services:
     networks: [data, front]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    restart: unless-stopped
+
+  # Writes to the people concerned when something needs them.
+  alerts:
+    image: mp-web:local
+    command: ["php", "artisan", "mailportage:alerts"]
+    environment: *web
+    networks: [data, front]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck: { disable: true }             # its silence is shown on the page Supervision
     depends_on: { migrate: { condition: service_completed_successfully } }
     restart: unless-stopped
 

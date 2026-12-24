@@ -32,7 +32,7 @@ abstract class TestCase extends BaseTestCase
             Artisan::call('migrate:fresh', ['--database' => 'owner', '--force' => true]);
             self::$ready = true;
         }
-        $this->owner()->statement('truncate sessions, tenants, users, audit_log, host_health, account_usage, auth_failures cascade');
+        $this->owner()->statement('truncate sessions, tenants, users, audit_log, host_health, account_usage, auth_failures, alerts, runner_status cascade');
         $this->owner()->statement("update settings set destination_mode = 'any', own_hosts = '{}', paused = false");
     }
 

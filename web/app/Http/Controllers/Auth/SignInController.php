@@ -67,8 +67,7 @@ final class SignInController
 
     private function open(Request $request, User $user, bool $enrolled): void
     {
-        $request->session()->invalidate(); // nothing is kept from another person
-        Auth::login($user);
+        $this->accounts->enter($request, $user);
         if ($enrolled) {
             $request->session()->put('two_factor', $user->id);
             $this->accounts->signedIn($user);
@@ -88,6 +87,11 @@ final class SignInController
     {
         abort_unless(array_key_exists($language, (array) config('mailportage.languages')), 404);
         $request->session()->put('language', $language);
+        if ($request->isMethod('POST')) {
+            $this->accounts->speak($request->user(), $language);
+
+            return back();
+        }
 
         return redirect(Auth::check() ? '/' : '/login');
     }

@@ -109,4 +109,11 @@ return [
     'host_limits_help' => 'One line per server: its name, a space, the number of copies. Google and Microsoft limit each account, not each server.',
     'line_invalid' => 'Line :line is not valid.',
     'refused_before' => 'Refused before: :note',
+    'emails' => 'Emails',
+    'emails_help' => 'Check that your outgoing mail server works: invitations and alerts depend on it.',
+    'test_email' => 'Send me a test email',
+    'test_sent' => 'Sent to :email. If it does not arrive, look in the junk folder.',
+    'test_failed' => 'The email could not be sent. The details are in the log of the container "web": docker compose logs web',
+    'deaf' => 'Email alerts are not being sent.',
+    'deaf_help' => 'The container "alerts" gives no news: docker compose logs alerts',
 ];
