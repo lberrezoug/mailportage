@@ -1,8 +1,8 @@
 <?php
 
 return [
-    'source' => 'Source : ',
-    'dest' => 'Destination : ',
+    'source' => 'Source: ',
+    'dest' => 'Destination: ',
     'unknown' => [
         'title' => 'Unexpected problem',
         'action' => 'Try again. If it comes back, give this code to the service: :code',

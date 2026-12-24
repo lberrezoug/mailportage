@@ -7,7 +7,7 @@
 @php($profile = $transfer->{$side.'_profile'})
 @php($guide = in_array($profile, ['google', 'microsoft'], true) ? $profile : 'server')
 <section class="stack m">
-<h2>{{ __('migrations.'.($side === 'source' ? 'source' : 'destination')) }} : {{ config("providers.$profile.host") ? config("providers.$profile.name") : $transfer->{$side.'_host'} }}</h2>
+<h2>{{ __('migrations.'.($side === 'source' ? 'source' : 'destination')) }}{{ app()->getLocale() === 'fr' ? ' : ' : ': ' }}{{ config("providers.$profile.host") ? config("providers.$profile.name") : $transfer->{$side.'_host'} }}</h2>
 <ul class="guide">
 @foreach (__("prepare.$guide") as $key => $item)
 @continue(($item['only'] ?? $side) !== $side)

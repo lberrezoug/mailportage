@@ -1,108 +1,225 @@
 # MailPortage
 
-Self-hosted service that copies mailboxes from any IMAP server to any other: give a source and a destination, it syncs.
-Nothing is ever deleted, on either side. Built on [imapsync](https://imapsync.lamiral.info/) by Gilles Lamiral.
+**Self-hosted mailbox migration, from any IMAP server to any other.**
 
-**Status: under development.** The copy engine, the queue, the isolation between customers, sign-in, user management
-and the migration pages (preparation, CSV import, account test, corrections, live progress) work and are tested.
-Still to come: administration pages, PDF report, connecting Microsoft 365 from the browser.
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-0c5a44)](LICENSE)
+![Status: under development](https://img.shields.io/badge/status-under%20development-e4570b)
+![Runs on Docker](https://img.shields.io/badge/runs%20on-Docker-0f2b23)
 
-## Principles
+MailPortage is a web service that lets the people who own the mailboxes run the migration themselves. They choose a
+source and a destination, send a list of accounts, test every one of them, then follow the copy live. The copying is
+done by [imapsync](https://imapsync.lamiral.info/); MailPortage adds the pages, the queue, the resuming, the isolation
+between customers and the protection of passwords.
 
-- **Customers are isolated twice**: in the application and in PostgreSQL (row level security, one role per program).
-- **The web application cannot read a mailbox password.** It seals passwords with a public key; only the copy service
-  can open them. A password is bound to its server and user: it cannot be sent anywhere else.
-- **One throwaway container per copy**, without Internet access, without privileges, with secrets in memory only.
-  Its only way out is a gateway that refuses internal addresses on the very connection it opens.
-- **A run adds only what is missing.** Deleting options do not exist in the code.
-- **Honest results**: a copy with ignored or failed messages is never shown as a success.
-- **Missing mailboxes can be created on SmarterMail** with the administrator of the domain. Existing mailboxes are never
-  changed. The administrator access is sealed like the passwords and erased as soon as the mailboxes are created. The
-  generated passwords can be downloaded once, by a manager, with a two-factor code; the copy service seals them for that
-  single request, so they are never readable in the database.
-- **No password guessing**: refused passwords are counted per mailbox and per customer, and never retried.
+It is made for hosting providers, IT departments and consultants who move many mailboxes, for one organisation or for
+several at once.
 
-## Before a migration
+![Progress of a migration: 48 mailboxes, 24 finished, 3 to correct](docs/images/progress.png)
 
-| Side | What its administrator or users do first |
+> [!WARNING]
+> **Not ready for production yet.** The migration itself works and is tested, but the administration pages and the PDF
+> report are missing, and there is no upgrade path between versions: a new version may need a new database.
+
+## Contents
+
+[Features](#features) · [Supported platforms](#supported-platforms) · [Quick start](#quick-start) ·
+[Production](#production) · [Large migrations](#large-migrations) · [How it works](#how-it-works) ·
+[Security](#security) · [Known limits](#known-limits) · [Development](#development) · [License](#license)
+
+## Features
+
+**For the people who migrate**
+
+- A path in five steps: route, preparation, accounts, test, start. The preparation page lists what to set up first on
+  each platform.
+- Accounts imported from a CSV file, with each wrong line explained and corrected on the page.
+- Every account is tested before anything is copied. Start the ones that are ready, or wait until all are.
+- A refused password can be corrected at any time, on either side: the copy resumes where it was.
+- After the first copy, new messages can be copied every day for 14 days, while the mail service is switched over.
+- Missing mailboxes can be created on SmarterMail, and their new passwords downloaded once.
+- English and French, on a computer or a phone.
+
+**For the people who run the service**
+
+- Several customers on one installation, each with its own managers and viewers.
+- Many copies at the same time, within limits per customer, per server and for the memory of the machine.
+- A copy interrupted by a crash, a restart or a daily limit of the provider resumes by itself.
+- **Nothing is ever deleted**, on either side: the options of imapsync that delete do not exist in the code.
+- A copy with ignored or failed messages is never shown as a success.
+
+<table>
+<tr>
+<td width="74%"><img src="docs/images/account-test.png" alt="Result of the account test, with the accounts to correct"></td>
+<td><img src="docs/images/phone.png" alt="Progress of the same migration on a phone"></td>
+</tr>
+</table>
+
+## Supported platforms
+
+Every platform can be a source or a destination.
+
+| Platform | What it needs |
 |---|---|
-| Google Workspace, Gmail | Allow IMAP for any mail client (administrator), turn on 2-Step Verification, create one app password per mailbox, set no IMAP folder size limit, show "All Mail" in IMAP |
-| Microsoft 365 | Run [`scripts/microsoft365.ps1`](scripts/microsoft365.ps1): it registers an application limited to the listed mailboxes. No mailbox password is needed |
-| Any other IMAP server | Know the server name; port 993 (TLS) or 143 (STARTTLS) with a valid certificate |
+| Google Workspace, Gmail | IMAP allowed, 2-Step Verification, and one [app password](https://support.google.com/accounts/answer/185833) per mailbox |
+| Microsoft 365 | One application registered in the customer's directory by [`scripts/microsoft365.ps1`](scripts/microsoft365.ps1), limited to the listed mailboxes. No mailbox password |
+| SmarterMail | The password of each mailbox. With a domain administrator, missing mailboxes can be created |
+| Exchange Server, Zimbra, cPanel, Plesk, any IMAP server | The password of each mailbox, port 993 (TLS) or 143 (STARTTLS), and a valid certificate |
 
-Microsoft access tokens last about an hour. The copy service renews them during the copy, at half their life.
-Changing the password of a Google account cancels its app passwords. When a password is refused, before or during a copy,
-the copy stops at the first refusal, waits for the new password and then resumes.
+> [!NOTE]
+> The laboratory of this project runs real Dovecot and SmarterMail servers. Gmail and Microsoft 365 are reproduced there
+> from their documentation; reports from real accounts are welcome.
+
+## Quick start
+
+You need a 64-bit Linux machine with Docker and Docker Compose. Nothing else is installed on it.
+
+```bash
+git clone https://github.com/lberrezoug/mailportage.git
+cd mailportage
+./setup.sh                                                       # creates .env and the master key
+docker compose -f compose.yml -f compose.dev.yml up -d --build   # the first build takes a few minutes
+docker compose exec web php artisan mailportage:customer "Example Ltd" "Ann" ann@example.org
+```
+
+1. Open the invitation at <http://127.0.0.1:8026>. This trial setup keeps every email there and sends none.
+2. Choose a password and set up two-factor authentication, which is required for everyone.
+3. Create a migration at <http://127.0.0.1:8083>.
+
+The first migration of each customer waits for your approval:
+
+```bash
+docker compose exec web php artisan mailportage:approve          # what is waiting, with every server involved
+docker compose exec web php artisan mailportage:approve <id>     # approve, and trust this customer from now on
+```
+
+To remove the trial with its data: `docker compose -f compose.yml -f compose.dev.yml down -v`.
+
+## Production
+
+Use a dedicated machine. The copy service drives Docker through its socket, which gives full control of the host:
+prefer rootless Docker, with `DOCKER_SOCKET` set to its socket.
+
+Edit `.env`, then run `docker compose up -d --build` without `compose.dev.yml`.
+
+| Variable | Value |
+|---|---|
+| `APP_URL` | The public `https://` address. Links in emails always use it |
+| `SESSION_SECURE_COOKIE` | `true` |
+| `MP_TRUSTED_PROXIES` | Exact address of the reverse proxy, or `gateway` when it runs on the same machine |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | Your mail server. TLS is required; for port 465 add `MAIL_SCHEME=smtps` |
+| `APP_NAME` | Name shown on the pages and in emails |
+| `APP_TIMEZONE` | Time zone of the dates, for example `Europe/Paris` |
+
+The web port only listens on `127.0.0.1`. Put an HTTPS reverse proxy in front of it, for example with Caddy:
+
+```caddyfile
+migration.example.com {
+    reverse_proxy 127.0.0.1:8083
+}
+```
+
+**Backups.** Keep the database and `secrets/master_key` in two different places. Together they open the stored
+passwords; without the key, those passwords are lost and have to be typed again.
+
+```bash
+docker compose exec -T db pg_dump -U postgres mailportage > mailportage.sql
+```
 
 ## Large migrations
 
-- Many copies run at the same time, one container each. Limits: in total, per customer, per server, and a memory budget.
-- The largest mailboxes start first. A mailbox is never copied twice at once.
-- **A stopped copy resumes where it was.** What is already at the destination is recognised and skipped, and the queue
-  lives in PostgreSQL. No temporary file matters: a crash, a reboot or a daily provider limit never restarts from zero.
-- Measured with 100,000 messages of 4 KB in one folder: 2 minutes to find the resume point, about 1 GB of memory.
-  Memory follows the largest folder (8.5 KB per message), and each copy gets what its own mailbox needs.
-- Measured towards SmarterMail on one 8-core machine, with 75 KB messages: 17 messages per second with one copy, 133 with eight.
+The largest mailboxes start first, and what is already at the destination is recognised and skipped. The queue lives in
+PostgreSQL, so no temporary file matters for resuming.
 
-| Setting (`settings`, `tenants`, `host_limits` tables) | Default |
-|---|---|
-| copies in total | 10 |
-| copies per customer | 3 |
-| copies per server (Gmail and Microsoft 365 excepted) | 5 |
-| memory for all copies | 6 GB |
-| share of this memory for one customer (`tenant_memory_percent`) | 50 %, set 100 when there is only one |
+| Limit | Table and column | Default |
+|---|---|---|
+| Copies in total | `settings.max_running` | 10 |
+| Copies per customer | `tenants.max_running` | 3 |
+| Copies per server, except Gmail and Microsoft 365 | `settings.max_per_host`, `host_limits` | 5 |
+| Memory for all copies | `settings.max_memory_mb` | 6 GB |
+| Share of this memory for one customer | `settings.tenant_memory_percent` | 50 % |
 
-## Try it
+Until the administration pages exist, these limits are changed in the database. For a single large customer, raise the
+copies per customer and set the memory share to 100.
 
-```bash
-./setup.sh                                                          # creates .env and the master key
-docker compose -f compose.yml -f compose.dev.yml up -d --build      # http://127.0.0.1:8083, emails on port 8026
-docker compose exec web php artisan mailportage:customer "Company" "Ann" ann@example.org
-docker compose exec web php artisan mailportage:approve             # first migration of each customer: list, then approve
+Measured on one 8-core machine:
+
+- **Speed towards SmarterMail**, with messages of 75 KB: 17 messages per second with one copy, 133 with eight.
+- **Resuming** a folder of 100,000 messages: 2 minutes to find where to continue.
+- **Memory**: about 165 MB per copy, plus 8.5 KB per message of its largest folder.
+
+Providers have daily limits of their own. For Gmail, copies pause before the limit and resume the next day.
+
+## How it works
+
+```mermaid
+flowchart LR
+  browser([Browser]) --> web[Web application<br>Laravel]
+  web -->|sealed passwords,<br>requests| db[(PostgreSQL)]
+  runner[Copy service<br>Go] -->|takes runs,<br>writes results| db
+  runner -->|starts one pair<br>per copy| job
+  subgraph copy [Private network, one per copy]
+    job[imapsync<br>no Internet access] --> gateway[Gateway<br>public addresses only]
+  end
+  gateway --> source([Source])
+  gateway --> destination([Destination])
 ```
-
-## Behind HTTPS
-
-Set in `.env`, then restart: `APP_URL` (the `https://` address, used in every email), `SESSION_SECURE_COOKIE=true`, and
-`MP_TRUSTED_PROXIES` (the exact address of the proxy, or `gateway` when it runs on the same machine). The service refuses to run with an `https://` address and no trusted proxy: all visitors would
-share one limit of sign-in attempts. Emails are only sent to a server that offers TLS (`MAIL_REQUIRE_TLS`).
-
-## Layout
 
 | Folder | Role |
 |---|---|
-| `web/` | Laravel application (customers, migrations, passwords, audit) |
-| `database/schema.sql` | tables, rules and rights; the reference for what each program may do |
-| `cmd/runner` | copy service: takes runs from the queue, survives a crash |
-| `cmd/relay` | network gateway of one copy |
-| `cmd/jobinit` | first process of a copy container |
-| `internal/` | engine, queue, folder mapping, log reading, final status |
-| `test/e2e` | laboratory with real throwaway servers (Dovecot, SmarterMail, PostgreSQL) |
+| `web/` | Web application: customers, users, migrations, import, audit log |
+| `database/schema.sql` | Tables, rules and rights: the reference for what each program may do |
+| `cmd/runner` | Copy service |
+| `cmd/jobinit`, `cmd/relay` | First process and network gateway of a copy |
+| `internal/` | Engine, queue, folder mapping, reading of the imapsync output |
+| `test/e2e/` | Laboratory with real throwaway mail servers |
+
+## Security
+
+Migrating mailboxes means holding the passwords of other people. The design starts from there.
+
+- **The web application cannot read a stored mailbox password.** It seals each one with a public key; only the copy
+  service can open it, and only for the server and the user it was given for. Passwords expire after 30 days by default.
+- **Customers are isolated twice**, in the application and in PostgreSQL (row level security, one role per program).
+- **Each copy runs in a throwaway container** without privileges, with its secrets in memory. Its gateway refuses
+  internal addresses on the very connection it opens.
+- **The service cannot be used to guess passwords.** Refusals are counted per mailbox and per customer, and a refused
+  password is never tried again automatically.
+- **The destination administrator** used to create mailboxes is erased once they are created, after a day at the latest.
+  The new passwords are given once, to a manager, against a two-factor code.
+
+**Found a vulnerability?** Please do not open a public issue. Report it privately from the
+[Security tab](https://github.com/lberrezoug/mailportage/security/advisories/new).
+
+## Known limits
+
+- IMAP carries messages and folders only. Contacts, calendars, rules and signatures are not copied.
+- Messages are recognised by their `Message-Id`. Two different messages of one folder with the same identifier count as
+  one, and the copy ends with a warning.
+- SmarterMail rewrites some malformed identifiers (repeated header, bytes that are not UTF-8). Those messages are copied
+  again each time.
+- Creating mailboxes needs a SmarterMail reachable by HTTPS on port 443, and a domain administrator without two-factor
+  authentication.
+- A manager can find out that an address or a domain already belongs to another customer of the service, not which one.
 
 ## Development
 
 Only Docker is needed.
 
 ```bash
-./dev.sh test     # Go unit tests
-./dev.sh web      # web application tests, with PostgreSQL
-./dev.sh e2e      # complete laboratory, about 8 minutes
-./dev.sh clean    # remove leftovers of an interrupted laboratory
+./dev.sh test     # unit tests of the Go programs
+./dev.sh web      # tests of the web application, with PostgreSQL
+./dev.sh e2e      # laboratory with real mail servers, about 15 minutes
+./dev.sh fmt      # format the Go code
+./dev.sh clean    # remove what an interrupted laboratory left
 ```
 
-The laboratory and the copy service drive Docker through its socket, which gives full control of the machine.
-Run the service on a dedicated host, with rootless Docker.
+Stop the local copy service before the laboratory: `docker compose stop runner`.
 
-## Known limits
-
-- IMAP carries messages and folders only: no contacts, calendars, rules or signatures.
-- Messages are identified by `Message-Id`. Two different messages with the same identifier in one folder count as one;
-  the run then ends with a warning.
-- With open registration of destinations, a manager can find out that an address or a domain already belongs to another
-  customer of the service (not which one): reserve the domains of your customers, or invite only people you know.
-- SmarterMail does not return the `Received` header in a partial fetch, and rewrites two malformed identifiers
-  (duplicated header, bytes that are not UTF-8): such messages are copied again at each run.
+Issues and pull requests are welcome. For a change in the copy engine, run the laboratory and say so in the pull request.
 
 ## License
 
-[AGPL-3.0](LICENSE). imapsync is a separate program under its own license, the NOLIMIT Public License.
+MailPortage is free software under the [GNU Affero General Public License v3.0](LICENSE): if you offer a modified
+version as a service, its users must be able to get the source code.
+
+[imapsync](https://github.com/imapsync/imapsync), by Gilles Lamiral, is a separate program under its own license.
