@@ -249,13 +249,13 @@ class MigrationPagesTest extends TestCase
         foreach (['en', 'fr'] as $language) {
             app()->setLocale($language);
             foreach ($codes as $code) {
-                if (in_array($code, ['destination', 'unknown_mailbox', 'too_many_mailboxes', 'task_running', 'nothing_to_create'], true)) {
+                if (in_array($code, ['destination', 'unknown_mailbox', 'too_many_mailboxes', 'task_running', 'nothing_to_create', 'too_many_waiting'], true)) {
                     continue;
                 }
                 $this->assertStringNotContainsString($code, Reasons::explain($transfer, $code)['action'], "$language: $code");
             }
         }
-        foreach (['migrations', 'results', 'import', 'prepare', 'reasons', 'ui', 'destination', 'messages'] as $file) {
+        foreach (['migrations', 'results', 'import', 'prepare', 'reasons', 'ui', 'destination', 'messages', 'admin', 'audit', 'auth', 'users'] as $file) {
             $this->assertSame(array_keys(Arr::dot(require lang_path("en/$file.php"))), array_keys(Arr::dot(require lang_path("fr/$file.php"))), $file);
         }
         DB::connection('app');

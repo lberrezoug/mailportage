@@ -416,3 +416,36 @@ func TestServiceMicrosoftQuotaAndCorrection(t *testing.T) {
 		t.Errorf("%s messages counted by the check", n)
 	}
 }
+
+// What the administration pages do: stop everything, hold, suspend, resume.
+func TestServiceEmergencyStopAndSuspension(t *testing.T) {
+	p := newPlatform(t)
+	a, b := p.tenant("A", "imap"), p.tenant("B", "imap")
+	boxes := map[*tenant]string{}
+	for i, x := range []*tenant{a, b} {
+		u := fmt.Sprintf("halt%d", i)
+		open(t, srcHost, u+"@source.test").fill("INBOX", u+"-", 250, 40_000)
+		boxes[x] = x.mailbox(u+"@source.test", u+"@dovecot.test", pass)
+		x.sync(boxes[x])
+	}
+	p.start()
+	p.wait("two copies", `SELECT count(*) = 2 FROM runs WHERE state = 'running' AND (progress->>'copied')::int > 0`)
+	p.exec(p.admin, `UPDATE settings SET paused = true`)
+	p.exec(p.admin, `UPDATE runs SET stop_requested = true WHERE state <> 'done'`)
+	p.wait("everything stopped", `SELECT count(*) = 2 FROM mailboxes WHERE state = 'stopped'`)
+	a.sync(boxes[a])
+	b.sync(boxes[b])
+	time.Sleep(6 * time.Second)
+	if n := p.str(`SELECT count(*)::text FROM runs WHERE state = 'running'`); n != "0" {
+		t.Errorf("%s copies started while the service was on hold", n)
+	}
+	p.exec(p.admin, `UPDATE tenants SET status = 'suspended' WHERE id = $1`, b.id)
+	p.exec(p.admin, `UPDATE settings SET paused = false`)
+	p.wait("the copy of A", `SELECT state = 'success' FROM mailboxes WHERE id = $1`, boxes[a])
+	if s := p.str(`SELECT state FROM mailboxes WHERE id = $1`, boxes[b]); s != "queued" {
+		t.Errorf("the copy of a suspended customer is %s", s)
+	}
+	p.exec(p.admin, `UPDATE tenants SET status = 'active' WHERE id = $1`, b.id)
+	p.wait("the copy of B", `SELECT state = 'success' FROM mailboxes WHERE id = $1`, boxes[b])
+	exact(t, open(t, dovHost, "halt1@dovecot.test").marks("INBOX"), 250)
+}

@@ -15,4 +15,5 @@ return [
     'recovery_codes' => 'Vos codes de secours', 'recovery_help' => 'Chaque code sert une fois si vous perdez votre téléphone. Ils ne seront plus affichés : gardez-les en lieu sûr.',
     'codes_saved' => 'Je les ai enregistrés',
     'promise' => 'Vos boîtes déménagent. Vous suivez chaque étape.',
+    'offered_by' => 'Proposé par :name',
 ];

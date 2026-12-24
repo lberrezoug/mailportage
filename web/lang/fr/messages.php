@@ -14,4 +14,5 @@ return [
     'admin_access_missing' => 'Donnez d\'abord l\'accès administrateur du domaine.',
     'nothing_to_create' => 'Il n\'y a aucune boîte à créer.',
     'task_running' => 'Une opération est déjà en cours sur cette migration. Attendez qu\'elle se termine.',
+    'too_many_waiting' => 'Vous avez déjà 20 migrations en attente de validation. Attendez la réponse du service.',
 ];

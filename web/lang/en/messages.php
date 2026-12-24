@@ -14,4 +14,5 @@ return [
     'admin_access_missing' => 'Give the domain administrator access first.',
     'nothing_to_create' => 'There is no mailbox to create.',
     'task_running' => 'An operation is already running on this migration. Wait until it ends.',
+    'too_many_waiting' => 'You already have 20 migrations waiting for approval. Wait for the answer of the service.',
 ];

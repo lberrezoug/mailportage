@@ -11,22 +11,22 @@
 <script src="/app.js?v={{ filemtime(public_path('app.js')) }}" defer></script>
 </head>
 <body>
-@php($in = session('two_factor') && auth()->user()?->tenant_id !== null)
+@php($in = session('two_factor') && auth()->check())
+@php($menu = ! $in ? [] : (auth()->user()->isOperator()
+    ? ['/admin' => __('admin.supervision'), '/admin/customers' => __('admin.customers'), '/admin/journal' => __('admin.journal'), '/admin/settings' => __('admin.settings')]
+    : ['/migrations' => __('migrations.title')] + (auth()->user()->isManager() ? ['/users' => __('users.title')] : [])))
+@php($here = collect(array_keys($menu))->filter(fn ($u) => request()->is(ltrim($u, '/'), ltrim($u, '/').'/*'))->sortByDesc(fn ($u) => strlen($u))->first())
 <header class="bar"><div class="wrap">
 <a class="mark" href="/"><svg viewBox="0 0 34 12" aria-hidden="true"><path d="M6 6h22" stroke="#7fd1ae" stroke-width="4"/><circle cx="6" cy="6" r="4" fill="#0f2b23" stroke="#7fd1ae" stroke-width="3"/><circle cx="28" cy="6" r="6" fill="#ff8a45"/></svg>{{ config('app.name') }}</a>
 @if ($in)
 <nav aria-label="{{ __('ui.menu') }}">
-<a href="/migrations" @if (request()->is('migrations*')) aria-current="page" @endif>{{ __('migrations.title') }}</a>
-@if (auth()->user()->isManager())<a href="/users" @if (request()->is('users')) aria-current="page" @endif>{{ __('users.title') }}</a>@endif
+@foreach ($menu as $url => $word)<a href="{{ $url }}" @if ($url === $here) aria-current="page" @endif>{{ $word }}</a>@endforeach
 </nav>
 @endif
 <details class="menu">
 <summary data-word="{{ __('ui.menu_short') }}"><span class="who">{{ auth()->user()?->name ?? config('mailportage.languages')[app()->getLocale()] }}</span></summary>
 <div class="sheet">
-@if ($in)
-<a class="narrow-only" href="/migrations">{{ __('migrations.title') }}</a>
-@if (auth()->user()->isManager())<a class="narrow-only" href="/users">{{ __('users.title') }}</a>@endif
-@endif
+@foreach ($menu as $url => $word)<a class="narrow-only" href="{{ $url }}">{{ $word }}</a>@endforeach
 @foreach (config('mailportage.languages') as $code => $name)
 @if ($code !== app()->getLocale())<a href="/language/{{ $code }}" lang="{{ $code }}">{{ $name }}</a>@endif
 @endforeach
@@ -36,7 +36,7 @@
 </div></header>
 @hasSection('door')
 <main class="door">
-<div class="show"><svg viewBox="0 0 440 30" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><path d="M12 15h416" stroke="#2f5145" stroke-width="8" stroke-linecap="round"/><path d="M12 15h270" stroke="#7fd1ae" stroke-width="8" stroke-linecap="round"/><circle cx="12" cy="15" r="9" fill="#0f2b23" stroke="#7fd1ae" stroke-width="5"/><circle cx="428" cy="15" r="9" fill="#0f2b23" stroke="#2f5145" stroke-width="5"/><g class="trip"><circle cx="282" cy="15" r="14" fill="#ff8a45"/></g></svg><p>{{ __('auth.promise') }}</p></div>
+<div class="show"><svg viewBox="0 0 440 30" preserveAspectRatio="xMinYMid meet" aria-hidden="true"><path d="M12 15h416" stroke="#2f5145" stroke-width="8" stroke-linecap="round"/><path d="M12 15h270" stroke="#7fd1ae" stroke-width="8" stroke-linecap="round"/><circle cx="12" cy="15" r="9" fill="#0f2b23" stroke="#7fd1ae" stroke-width="5"/><circle cx="428" cy="15" r="9" fill="#0f2b23" stroke="#2f5145" stroke-width="5"/><g class="trip"><circle cx="282" cy="15" r="14" fill="#ff8a45"/></g></svg><p>{{ __('auth.promise') }}</p>@if (config('mailportage.operator_name'))<span class="by">{{ __('auth.offered_by', ['name' => config('mailportage.operator_name')]) }}</span>@endif</div>
 <div class="form"><div class="in">@include('layouts.messages')@yield('door')</div></div>
 </main>
 @else

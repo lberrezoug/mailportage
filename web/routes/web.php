@@ -1,5 +1,8 @@
 <?php
 
+use App\Http\Controllers\Admin\CustomerController;
+use App\Http\Controllers\Admin\SettingsController;
+use App\Http\Controllers\Admin\SupervisionController;
 use App\Http\Controllers\Auth\AccessLinkController;
 use App\Http\Controllers\Auth\SignInController;
 use App\Http\Controllers\Auth\TwoFactorController;
@@ -8,8 +11,10 @@ use App\Http\Controllers\MigrationController;
 use App\Http\Controllers\TransferActionController;
 use App\Http\Controllers\TransferStatusController;
 use App\Http\Controllers\UserController;
+use App\Http\Middleware\EnterOperator;
 use App\Http\Middleware\EnterTenant;
 use App\Http\Middleware\RequireTwoFactor;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 // Each limit has its own name: without it, they would all share one counter.
@@ -27,8 +32,43 @@ Route::middleware('auth')->group(function (): void {
     Route::post('/two-factor', [TwoFactorController::class, 'enable'])->middleware('throttle:10,5,r1');
 });
 
+Route::middleware(['auth', RequireTwoFactor::class])->get('/', fn (Request $request) => redirect($request->user()->isOperator() ? '/admin' : '/migrations'));
+
+Route::middleware(['auth', RequireTwoFactor::class, EnterOperator::class])->prefix('admin')->group(function (): void {
+    Route::controller(SupervisionController::class)->group(function (): void {
+        Route::get('/', 'index');
+        Route::post('/pause', 'pause');
+        Route::post('/emergency-stop', 'emergency');
+        Route::post('/release', 'release');
+        Route::get('/journal', 'journal');
+        Route::prefix('/migrations/{transfer}')->whereUuid('transfer')->group(function (): void {
+            Route::get('/', 'migration');
+            Route::post('/approve', 'approve');
+            Route::post('/refuse', 'refuse');
+            Route::post('/stop', 'stop');
+        });
+    });
+    Route::controller(CustomerController::class)->prefix('customers')->group(function (): void {
+        Route::get('/', 'index');
+        Route::post('/', 'store')->middleware('throttle:60,60,a1');
+        Route::prefix('/{customer}')->whereUuid('customer')->group(function (): void {
+            Route::get('/', 'show');
+            Route::post('/', 'update');
+            Route::post('/status', 'status');
+            Route::post('/domains', 'addDomain');
+            Route::delete('/domains', 'removeDomain');
+            Route::post('/certificates', 'allowCertificate');
+            Route::delete('/certificates', 'refuseCertificate');
+            Route::post('/users', 'invite')->middleware('throttle:60,60,a2');
+            Route::post('/users/{user}/invitation', 'inviteAgain')->whereUuid('user')->middleware('throttle:60,60,a3');
+            Route::post('/users/{user}/two-factor', 'resetTwoFactor')->whereUuid('user')->middleware('throttle:60,60,a4');
+        });
+    });
+    Route::get('/settings', [SettingsController::class, 'show']);
+    Route::post('/settings', [SettingsController::class, 'save']);
+});
+
 Route::middleware(['auth', RequireTwoFactor::class, EnterTenant::class])->group(function (): void {
-    Route::redirect('/', '/migrations');
     Route::controller(MigrationController::class)->prefix('migrations')->group(function (): void {
         Route::get('/', 'index');
         Route::get('/new', 'create');

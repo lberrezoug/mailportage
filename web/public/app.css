@@ -229,3 +229,15 @@ body{font-size:16px}
 .choose{display:flex;flex-direction:column;gap:8px}
 .choose:has(input[value=tell]:checked) .when-create{display:none}
 #passwords:empty,#passwords:not(:has(section)){display:none}
+
+/* Administration */
+.pairline{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:4px 0}
+.addline{display:flex;gap:12px;align-items:flex-end}.addline .field{flex:1 1 auto}.addline .btn{flex:none}
+textarea{width:100%;border:1.5px solid #83998f;border-radius:8px;padding:10px 14px;font:16px/1.5 "Plex",Arial,sans-serif;color:var(--ink);background:#fff;resize:vertical}
+.door .by{color:#bcd3c9;font-weight:600}
+.lane .btn.d{border-color:#d99aa1;color:#fff}
+.acc.log-line{align-items:baseline}.acc .what a,.acc .bar1 a{position:relative;z-index:1}
+@media (min-width:861px){.acc.log-line{grid-template-columns:minmax(0,1.3fr) minmax(0,1.3fr) 170px minmax(0,1.3fr)}}
+@media (max-width:1000px) and (min-width:641px){.bar .wrap{gap:18px}.bar nav{gap:16px}}
+@media (max-width:860px){.acc.three.below{grid-template-columns:minmax(0,1fr)}.acc.three.below .act{grid-column:1;grid-row:3}}
+@media (max-width:640px){.do>form:has(>.btn:not(.q)){flex:1 1 100%}.do.duo>form:has(>.btn:not(.q)){flex:1 1 40%}.do>form>.btn:not(.q){width:100%}}

@@ -15,4 +15,5 @@ return [
     'recovery_codes' => 'Your recovery codes', 'recovery_help' => 'Each code works once if you lose your phone. They will not be shown again: keep them in a safe place.',
     'codes_saved' => 'I have saved them',
     'promise' => 'Your mailboxes move. You follow every step.',
+    'offered_by' => 'Offered by :name',
 ];

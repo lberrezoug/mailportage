@@ -22,5 +22,8 @@ return [
     'trusted_proxies' => array_values(array_filter(array_map(
         fn (string $a): string => trim($a) === 'gateway' ? $gateway() : trim($a), explode(',', (string) env('MP_TRUSTED_PROXIES', ''))))),
 
+    // Replaced by the settings of the service, when they are filled in.
+    'operator_name' => '',
+
     'languages' => ['en' => 'English', 'fr' => 'Français'],
 ];

@@ -14,7 +14,7 @@ final class RuleBroken extends RuntimeException
     private const CODES = ['MP001' => 'destination_forbidden', 'MP002' => 'too_many_mailboxes', 'MP003' => 'unknown_mailbox',
         'MP004' => 'tenant_suspended', 'MP005' => 'not_attested', 'MP006' => 'not_approved', 'MP007' => 'passwords_missing',
         'MP008' => 'too_many_attempts', 'MP009' => 'microsoft_access_missing', 'MP010' => 'admin_access_missing',
-        'MP011' => 'nothing_to_create', 'MP012' => 'task_running'];
+        'MP011' => 'nothing_to_create', 'MP012' => 'task_running', 'MP013' => 'too_many_waiting'];
 
     public static function from(QueryException $e): ?self
     {

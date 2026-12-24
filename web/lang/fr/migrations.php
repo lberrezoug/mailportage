@@ -156,4 +156,6 @@ return [
     'none_found' => 'Aucun compte ne correspond.',
     'show_more' => '{1} Afficher 1 compte de plus|[2,*] Afficher :count comptes de plus',
     'manage_accounts' => 'Ajouter ou retirer des comptes',
+    'refused_title' => 'Le service n\'a pas validé cette migration.',
+    'refused_help' => 'Corrigez ce point, puis demandez de nouveau le lancement.',
 ];

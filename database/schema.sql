@@ -8,7 +8,7 @@ AS $$ SELECT nullif(current_setting('app.tenant_id', true), '')::uuid $$;
 
 CREATE TABLE settings (
   id                 boolean PRIMARY KEY DEFAULT true CHECK (id),
-  product_name       text    NOT NULL DEFAULT 'MailPortage',
+  product_name       text    NOT NULL DEFAULT '', -- empty: APP_NAME
   operator_name      text    NOT NULL DEFAULT '',
   -- any: customers choose their destination; own: only the servers of this service
   destination_mode   text    NOT NULL DEFAULT 'any' CHECK (destination_mode IN ('any', 'own')),
@@ -102,6 +102,7 @@ CREATE TABLE transfers (
   attested_by    uuid REFERENCES users ON DELETE SET NULL,
   attested_name  text,
   attested_at    timestamptz,
+  review_note    text, -- why the service refused it; until it is approved, nothing starts without a new review
   created_at     timestamptz NOT NULL DEFAULT now(),
   updated_at     timestamptz NOT NULL DEFAULT now(),
   UNIQUE (id, tenant_id)
@@ -480,9 +481,13 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
 DECLARE
   r text;
 BEGIN
+  -- A few migrations at a time: the list of the service must stay readable.
+  IF (SELECT count(*) FROM transfers WHERE tenant_id = current_tenant() AND state = 'awaiting_approval' AND id <> p_transfer) >= 20 THEN
+    RAISE EXCEPTION 'too_many_waiting' USING ERRCODE = 'MP013';
+  END IF;
   UPDATE transfers t SET updated_at = now(),
     follow_until = CASE WHEN t.follow_days > 0 THEN now() + make_interval(days => t.follow_days) END,
-    state = CASE WHEN t.state = 'approved' OR (c.trusted AND NOT c.always_approve) THEN 'approved' ELSE 'awaiting_approval' END
+    state = CASE WHEN t.state = 'approved' OR (c.trusted AND NOT c.always_approve AND t.review_note IS NULL) THEN 'approved' ELSE 'awaiting_approval' END
   FROM tenants c
   WHERE t.id = p_transfer AND t.tenant_id = current_tenant() AND c.id = t.tenant_id
     AND t.state <> 'closed' AND t.attested_at IS NOT NULL
@@ -626,7 +631,7 @@ GRANT SELECT (id, name, status, public_key, max_running, max_mailboxes, secret_d
 GRANT UPDATE (name, status, max_running, max_mailboxes, secret_days, always_approve, trusted) ON tenants TO mp_admin;
 GRANT SELECT, INSERT, UPDATE, DELETE ON users, tenant_domains, tls_exceptions TO mp_admin;
 GRANT SELECT ON transfers, mailboxes, runs, audit_log, host_health, runner_status TO mp_admin;
-GRANT UPDATE (state, updated_at) ON transfers TO mp_admin;
+GRANT UPDATE (state, review_note, updated_at) ON transfers TO mp_admin;
 GRANT UPDATE (stop_requested) ON runs TO mp_admin;
 GRANT SELECT (mailbox_id, tenant_id, side, expires_at, created_at), DELETE ON secrets TO mp_admin;
 GRANT INSERT ON audit_log TO mp_admin;

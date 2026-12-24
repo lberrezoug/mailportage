@@ -17,8 +17,8 @@ several at once.
 ![Progress of a migration: 48 mailboxes, 24 finished, 3 to correct](docs/images/progress.png)
 
 > [!WARNING]
-> **Not ready for production yet.** The migration itself works and is tested, but the administration pages and the PDF
-> report are missing, and there is no upgrade path between versions: a new version may need a new database.
+> **Not ready for production yet.** The migration and the administration work and are tested, but the PDF report and the
+> email alerts are missing, and there is no upgrade path between versions: a new version may need a new database.
 
 ## Contents
 
@@ -41,6 +41,8 @@ several at once.
 
 **For the people who run the service**
 
+- Administration pages: live supervision, customers and their limits, approval of first migrations, emergency stop,
+  audit log and settings.
 - Several customers on one installation, each with its own managers and viewers.
 - Many copies at the same time, within limits per customer, per server and for the memory of the machine.
 - A copy interrupted by a crash, a restart or a daily limit of the provider resumes by itself.
@@ -78,19 +80,16 @@ git clone https://github.com/lberrezoug/mailportage.git
 cd mailportage
 ./setup.sh                                                       # creates .env and the master key
 docker compose -f compose.yml -f compose.dev.yml up -d --build   # the first build takes a few minutes
-docker compose exec web php artisan mailportage:customer "Example Ltd" "Ann" ann@example.org
+docker compose exec web php artisan mailportage:operator "Your name" you@example.org
 ```
 
 1. Open the invitation at <http://127.0.0.1:8026>. This trial setup keeps every email there and sends none.
 2. Choose a password and set up two-factor authentication, which is required for everyone.
-3. Create a migration at <http://127.0.0.1:8083>.
+3. On the page **Customers**, create a customer. Its manager receives an invitation in the same way.
+4. In another browser, sign in as this manager and create a migration.
+5. The first migration of each customer waits for your approval on the page **Supervision**.
 
-The first migration of each customer waits for your approval:
-
-```bash
-docker compose exec web php artisan mailportage:approve          # what is waiting, with every server involved
-docker compose exec web php artisan mailportage:approve <id>     # approve, and trust this customer from now on
-```
+Customers and approvals are also available on the command line: `mailportage:customer` and `mailportage:approve`.
 
 To remove the trial with its data: `docker compose -f compose.yml -f compose.dev.yml down -v`.
 
@@ -130,16 +129,15 @@ docker compose exec -T db pg_dump -U postgres mailportage > mailportage.sql
 The largest mailboxes start first, and what is already at the destination is recognised and skipped. The queue lives in
 PostgreSQL, so no temporary file matters for resuming.
 
-| Limit | Table and column | Default |
+| Limit | Page | Default |
 |---|---|---|
-| Copies in total | `settings.max_running` | 10 |
-| Copies per customer | `tenants.max_running` | 3 |
-| Copies per server, except Gmail and Microsoft 365 | `settings.max_per_host`, `host_limits` | 5 |
-| Memory for all copies | `settings.max_memory_mb` | 6 GB |
-| Share of this memory for one customer | `settings.tenant_memory_percent` | 50 % |
+| Copies in total | Settings | 10 |
+| Copies per customer | the customer | 3 |
+| Copies per server, except Gmail and Microsoft 365 | Settings | 5 |
+| Memory for all copies | Settings | 6 GB |
+| Share of this memory for one customer | Settings | 50 % |
 
-Until the administration pages exist, these limits are changed in the database. For a single large customer, raise the
-copies per customer and set the memory share to 100.
+For a single large customer, raise its number of copies and set the memory share to 100.
 
 Measured on one 8-core machine:
 
@@ -166,7 +164,7 @@ flowchart LR
 
 | Folder | Role |
 |---|---|
-| `web/` | Web application: customers, users, migrations, import, audit log |
+| `web/` | Web application: pages of the customers and of the administration |
 | `database/schema.sql` | Tables, rules and rights: the reference for what each program may do |
 | `cmd/runner` | Copy service |
 | `cmd/jobinit`, `cmd/relay` | First process and network gateway of a copy |

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\Branding;
 use App\Http\Middleware\ChooseLanguage;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
@@ -14,7 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
-        $middleware->web(append: ChooseLanguage::class);
+        $middleware->web(append: [ChooseLanguage::class, Branding::class]);
         // Spaces are part of a mailbox password.
         $middleware->trimStrings(except: ['source_password', 'dest_password', 'admin_password', 'password', 'password_confirmation']);
         $middleware->redirectGuestsTo('/login');

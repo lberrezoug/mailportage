@@ -156,4 +156,6 @@ return [
     'none_found' => 'No account matches.',
     'show_more' => '{1} Show 1 more account|[2,*] Show :count more accounts',
     'manage_accounts' => 'Add or remove accounts',
+    'refused_title' => 'The service did not approve this migration.',
+    'refused_help' => 'Correct this point, then ask for the start again.',
 ];

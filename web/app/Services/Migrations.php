@@ -93,7 +93,7 @@ final class Migrations
 
     public function requestLaunch(Transfer $transfer): string
     {
-        $state = DB::connection('app')->selectOne('select request_launch(?) as state', [$transfer->id])->state
+        $state = $this->guard(fn () => DB::connection('app')->selectOne('select request_launch(?) as state', [$transfer->id]))->state
             ?? throw new RuleBroken('not_attested');
         $this->audit->record('transfer.launch_requested', $transfer->id, ['state' => $state]);
 

@@ -30,6 +30,7 @@
 </div></section>
 @endsection
 @section('content')
+@if ($transfer->review_note && $transfer->state === 'draft')<div class="note bad" role="alert"><p><strong>{{ __('migrations.refused_title') }}</strong> {{ $transfer->review_note }}</p><p>{{ __('migrations.refused_help') }}</p></div>@endif
 <x-new-passwords :transfer="$transfer"/>
 <div id="failed" data-live>
 @if ($failed->isNotEmpty())

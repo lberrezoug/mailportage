@@ -4,6 +4,7 @@
 @php($busy = $overview->in('checking')->count())
 @php($ready = $overview->in('ready')) @php($clean = $ready->filter(fn ($m) => $m->warningCodes() === [])->count()) @php($doubt = $ready->filter(fn ($m) => $m->warningCodes() !== [])->values())
 <x-steps :at="4"/>
+@if ($transfer->review_note && $transfer->state === 'draft')<div class="note bad" role="alert"><p><strong>{{ __('migrations.refused_title') }}</strong> {{ $transfer->review_note }}</p><p>{{ __('migrations.refused_help') }}</p></div>@endif
 <x-new-passwords :transfer="$transfer"/>
 <div id="results" class="stack l" @if ($busy) data-live @endif>
 <div class="stack m"><h1>{{ $busy ? trans_choice('results.testing', $busy, ['count' => $busy]) : ($bad->isEmpty() ? __('results.all_good') : trans_choice('results.to_correct', $bad->count(), ['count' => $bad->count()])) }}</h1><p class="soft">{{ $transfer->name }}. {{ __('results.nothing_copied') }}</p></div>
